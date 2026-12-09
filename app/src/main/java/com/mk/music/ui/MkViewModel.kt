@@ -127,6 +127,7 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var isStoreLoaded = false
     private var sessionSaveJob: Job? = null
     private var autoBackupJob: Job? = null
+    private var importPluginsJob: Job? = null
     private var searchJob: Job? = null
 
     init {
@@ -141,17 +142,24 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
             isStoreLoaded = true
             // Auto-migrate previously saved obfuscated LX scripts that were misclassified as MusicFree
             var migrated = false
-            val fixedPlugins = storeCache.plugins.map { p ->
+            val rawFixedPlugins = storeCache.plugins.map { p ->
+                val cleanName = p.name.trim()
                 if (p.type == PluginType.MUSICFREE && pluginEngine.isLikelyLxScript(p.scriptContent)) {
                     migrated = true
                     p.copy(
+                        name = cleanName,
                         type = PluginType.LX_SOURCE,
                         supportedSources = p.supportedSources.ifEmpty { listOf("kw", "wy", "kg", "tx", "mg") }
                     )
+                } else if (cleanName != p.name) {
+                    migrated = true
+                    p.copy(name = cleanName)
                 } else {
                     p
                 }
             }
+            val fixedPlugins = dedupePlugins(rawFixedPlugins)
+            if (fixedPlugins.size != rawFixedPlugins.size) migrated = true
             val fixedSettings = if (storeCache.settings.updateCheckUrl.contains("mk-music/mk-music-android")) {
                 migrated = true
                 storeCache.settings.copy(
@@ -562,9 +570,30 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun dedupePlugins(list: List<InstalledPlugin>): List<InstalledPlugin> {
+        val seenNames = HashSet<String>()
+        val seenUrls = HashSet<String>()
+        // Keep enabled plugins first when removing duplicates
+        val sorted = list.sortedByDescending { it.enabled }
+        val result = ArrayList<InstalledPlugin>(sorted.size)
+        for (p in sorted) {
+            val cleanName = p.name.trim().lowercase()
+            val cleanUrl = p.sourceUrl?.takeIf { it.isNotBlank() }?.let(pluginEngine::canonicalScriptUrl)
+            if (cleanName in seenNames || (cleanUrl != null && cleanUrl in seenUrls)) continue
+            seenNames.add(cleanName)
+            if (cleanUrl != null) seenUrls.add(cleanUrl)
+            result.add(p.copy(name = p.name.trim()))
+        }
+        return result
+    }
+
     fun importPluginFromUrl(rawInput: String) {
         if (rawInput.isBlank()) return
-        viewModelScope.launch {
+        if (importPluginsJob?.isActive == true) {
+            _ui.update { it.copy(toastMessage = "正在导入中，请稍候...") }
+            return
+        }
+        importPluginsJob = viewModelScope.launch {
             _ui.update { it.copy(batchPluginStatus = "正在解析链接...") }
             runCatching {
                 val urls = pluginEngine.resolveBatchScriptUrls(rawInput)
@@ -589,9 +618,13 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
 
-                // Batch import path (e.g. GitHub repo README, JSON subscription, or pasted multi-line links!)
-                val existingUrls = _ui.value.plugins.mapNotNull { it.sourceUrl }.toMutableSet()
-                val existingNames = _ui.value.plugins.map { it.name }.toMutableSet()
+                // Batch import path (deduped by BOTH canonical mirror URL and trimmed plugin name!)
+                val existingUrls = _ui.value.plugins
+                    .mapNotNull { it.sourceUrl?.let(pluginEngine::canonicalScriptUrl) }
+                    .toMutableSet()
+                val existingNames = _ui.value.plugins
+                    .map { it.name.trim().lowercase() }
+                    .toMutableSet()
                 val newlyImported = mutableListOf<InstalledPlugin>()
                 var completed = 0
 
@@ -599,7 +632,8 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
                     _ui.update { it.copy(batchPluginStatus = "正在批量导入 ($completed/${urls.size})...") }
                     val batchResults = chunk.map { u ->
                         async {
-                            if (u in existingUrls) return@async null
+                            val canon = pluginEngine.canonicalScriptUrl(u)
+                            if (canon in existingUrls) return@async null
                             runCatching {
                                 val script = pluginEngine.downloadScriptFromUrl(u)
                                 if (script.isBlank()) return@runCatching null
@@ -611,9 +645,12 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
                     }.awaitAll()
 
                     batchResults.filterNotNull().forEach { plugin ->
-                        if (existingNames.add(plugin.name)) {
-                            existingUrls.add(plugin.sourceUrl.orEmpty())
-                            newlyImported.add(plugin)
+                        val cleanName = plugin.name.trim().lowercase()
+                        val canonUrl = plugin.sourceUrl?.let(pluginEngine::canonicalScriptUrl)
+                        if (cleanName !in existingNames && (canonUrl == null || canonUrl !in existingUrls)) {
+                            existingNames.add(cleanName)
+                            if (canonUrl != null) existingUrls.add(canonUrl)
+                            newlyImported.add(plugin.copy(name = plugin.name.trim()))
                         }
                     }
                     completed += chunk.size
@@ -629,8 +666,8 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
 
-                val merged = newlyImported + _ui.value.plugins
-                val activeId = _ui.value.activeOnlinePluginId ?: newlyImported.first().id
+                val merged = dedupePlugins(newlyImported + _ui.value.plugins)
+                val activeId = _ui.value.activeOnlinePluginId ?: merged.first().id
                 _ui.update {
                     it.copy(
                         plugins = merged,
@@ -1239,7 +1276,7 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
             val mergedRadioFavs = (storeCache.favoriteRadioIds + parsed.favoriteRadioIds).distinct()
             val mergedCached = (parsed.cachedTracks + storeCache.cachedTracks).distinctBy { it.id }
             val mergedPlaylists = (parsed.playlists + storeCache.playlists).distinctBy { it.id }
-            val mergedPlugins = (parsed.plugins + storeCache.plugins).distinctBy { it.name }
+            val mergedPlugins = dedupePlugins(parsed.plugins + storeCache.plugins)
             val mergedRadios = (parsed.customRadios + storeCache.customRadios).distinctBy { it.streamUrl }
             val activeId = parsed.settings.activeOnlinePluginId
                 ?: mergedPlugins.firstOrNull { it.enabled }?.id

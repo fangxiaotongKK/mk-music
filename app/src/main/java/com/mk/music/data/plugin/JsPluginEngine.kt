@@ -305,19 +305,40 @@ class JsPluginEngine(
     }
 
     /**
+     * Normalizes GitHub / proxy mirror URLs to a canonical key so two mirrors of the exact same
+     * `.js` script are always recognized as duplicates.
+     */
+    fun canonicalScriptUrl(url: String): String {
+        var s = url.trim().lowercase()
+        val prefixes = listOf(
+            "https://gh-proxy.org/",
+            "http://gh-proxy.org/",
+            "https://ghproxy.com/",
+            "https://mirror.ghproxy.com/",
+            "https://gh.llkk.cc/",
+            "https://github.moeyy.xyz/",
+            "https://ghproxy.cn/",
+            "https://gh.api.99988866.xyz/",
+            "https://ghp.ci/",
+            "https://ghproxy.net/"
+        )
+        for (p in prefixes) {
+            if (s.startsWith(p)) {
+                s = s.removePrefix(p)
+                break
+            }
+        }
+        return s.removePrefix("https://").removePrefix("http://").substringBefore('?')
+    }
+
+    /**
      * Deduplicates mirror pairs (e.g. raw.githubusercontent.com/x vs gh-proxy.org/raw.githubusercontent.com/x),
      * keeping the faster gh-proxy mirror when both exist.
      */
     private fun dedupeMirrorJsUrls(urls: List<String>): List<String> {
         val byKey = LinkedHashMap<String, String>()
         for (u in urls) {
-            val canonical = u
-                .replace("https://gh-proxy.org/", "")
-                .replace("https://ghproxy.com/", "")
-                .replace("https://mirror.ghproxy.com/", "")
-                .replace("https://", "")
-                .replace("http://", "")
-                .lowercase()
+            val canonical = canonicalScriptUrl(u)
             val existing = byKey[canonical]
             if (existing == null || (u.contains("gh-proxy.org") && !existing.contains("gh-proxy.org"))) {
                 byKey[canonical] = u
