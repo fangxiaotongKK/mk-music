@@ -310,7 +310,13 @@ private fun RadioPosterCard(
                         )
                     }
                     Text(
-                        text = if (station.isRssPodcast) "${station.category.label} · 最新一期" else "${station.category.label} · 直播中",
+                        text = if (station.isRssPodcast) {
+                            "${station.category.label} · 最新一期"
+                        } else if (station.regionLabel.isNotBlank() && station.regionLabel != "国内") {
+                            "${station.regionLabel} · 直播中"
+                        } else {
+                            "${station.category.label} · 直播中"
+                        },
                         color = Color.White.copy(alpha = 0.94f),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium

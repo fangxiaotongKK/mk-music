@@ -160,6 +160,18 @@ private class SmartLiveBypassDataSource(
             u.contains("zeno.fm") ||
             u.contains("qtfm.cn") ||
             u.contains("qingting.fm") ||
+            u.contains("cnr.cn") ||
+            u.contains("cri.cn") ||
+            u.contains("hndt.com") ||
+            u.contains("ajmide.com") ||
+            u.contains("rbc.cn") ||
+            u.contains("vojs.cn") ||
+            u.contains("rthk.hk") ||
+            u.contains("asiafm.net") ||
+            u.contains("myalicdn.com/audio") ||
+            u.contains("ifeng.com/live") ||
+            u.contains("xmcdn.com/live") ||
+            u.contains("ximalaya.com/radio") ||
             u.contains("tyradio") ||
             u.contains("fm891") ||
             u.contains("bbcmedia") ||

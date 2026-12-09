@@ -495,15 +495,29 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshRadioMetadataAndDirectory() {
         viewModelScope.launch {
             _ui.update { it.copy(isLoadingDomesticFm = true) }
-            val existingUrls = (_ui.value.builtInRadios + _ui.value.customRadios).map { it.streamUrl }.toSet()
-            // 1. Enrich all built-in + custom stations with live latest Chinese dates (`yyyy年M月d日 HH:mm`)
-            val enrichedBuiltIn = radioRepo.enrichPodcastLatestMeta(_ui.value.builtInRadios)
-            val enrichedCustom = radioRepo.enrichPodcastLatestMeta(_ui.value.customRadios)
-            _ui.update { it.copy(builtInRadios = enrichedBuiltIn, customRadios = enrichedCustom) }
+            val currentBuiltIn = _ui.value.builtInRadios
+            val currentCustom = _ui.value.customRadios
+            val allBase = currentBuiltIn + currentCustom
+            val existingUrls = allBase.map { it.streamUrl }.toSet()
+            val existingNames = allBase.map { it.name }.toSet()
 
-            // 2. Fetch up to 60 additional live-verified domestic Chinese FM stations
-            val cnDir = radioRepo.fetchDomesticCnFmDirectory(existingUrls = existingUrls, limit = 60)
-            _ui.update { it.copy(domesticDirectoryRadios = cnDir, isLoadingDomesticFm = false) }
+            // Run RSS latest-episode enrichment and CN live FM directory discovery in parallel!
+            val cnJob = launch {
+                val cnDir = radioRepo.fetchDomesticCnFmDirectory(
+                    existingUrls = existingUrls,
+                    existingNames = existingNames,
+                    limit = 100
+                )
+                _ui.update { it.copy(domesticDirectoryRadios = cnDir) }
+            }
+            val enrichJob = launch {
+                val enrichedBuiltIn = radioRepo.enrichPodcastLatestMeta(currentBuiltIn)
+                val enrichedCustom = radioRepo.enrichPodcastLatestMeta(currentCustom)
+                _ui.update { it.copy(builtInRadios = enrichedBuiltIn, customRadios = enrichedCustom) }
+            }
+            cnJob.join()
+            enrichJob.join()
+            _ui.update { it.copy(isLoadingDomesticFm = false) }
         }
     }
 

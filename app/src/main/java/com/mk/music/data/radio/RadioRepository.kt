@@ -7,6 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -24,11 +26,16 @@ import java.util.concurrent.TimeUnit
 
 class RadioRepository(
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(14, TimeUnit.SECONDS)
+        .connectTimeout(7, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 ) {
+    private val quickClient: OkHttpClient = client.newBuilder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .build()
+
     private val chinaZone: ZoneId = ZoneId.of("Asia/Shanghai")
     private val cnDateTimeFmt = DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm", Locale.CHINA)
     private val cnDateOnlyFmt = DateTimeFormatter.ofPattern("yyyy年M月d日", Locale.CHINA)
@@ -38,10 +45,27 @@ class RadioRepository(
     }
 
     /**
-     * Concurrently probes the latest 1 episode for each RSS podcast station so cards display
-     * exact Chinese date & time (e.g. `2026年12月1日 07:30`) and latest episode title!
+     * Canonicalizes a radio stream URL so `http://` vs `https://` and Qingting mirror subdomains
+     * (`lhttp.qingting.fm` / `lhttp.qtfm.cn` / `lhttp-hw.qtfm.cn`) deduplicate cleanly.
+     */
+    fun canonicalStreamKey(url: String): String {
+        return url.trim()
+            .lowercase()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .replace("lhttp.qingting.fm/live/", "qtfm/live/")
+            .replace("lhttp-hw.qtfm.cn/live/", "qtfm/live/")
+            .replace("lhttp.qtfm.cn/live/", "qtfm/live/")
+            .replace("ls-hw.qtfm.cn/live/", "qtfm/live/")
+            .substringBefore("?")
+    }
+
+    /**
+     * Concurrently probes the latest 1 episode for each RSS podcast station (bounded concurrency = 6)
+     * so cards display exact Chinese date & time (e.g. `2026年12月1日 07:30`) and latest episode title!
      */
     suspend fun enrichPodcastLatestMeta(stations: List<RadioStation>): List<RadioStation> = coroutineScope {
+        val gate = Semaphore(6)
         stations.map { st ->
             if (!st.isRssPodcast) {
                 async {
@@ -52,16 +76,18 @@ class RadioRepository(
                 }
             } else {
                 async(Dispatchers.IO) {
-                    val first = fetchPodcastEpisodes(st, limit = 1).firstOrNull()
-                    if (first != null) {
-                        st.copy(
-                            latestEpisodeTitle = first.title,
-                            latestDateText = first.pubDate,
-                            latestTimestampMs = first.publishedAtMs,
-                            coverUrl = first.coverUrl ?: st.coverUrl
-                        )
-                    } else {
-                        st
+                    gate.withPermit {
+                        val first = fetchPodcastEpisodes(st, limit = 1, fast = true).firstOrNull()
+                        if (first != null) {
+                            st.copy(
+                                latestEpisodeTitle = first.title,
+                                latestDateText = first.pubDate,
+                                latestTimestampMs = first.publishedAtMs,
+                                coverUrl = first.coverUrl ?: st.coverUrl
+                            )
+                        } else {
+                            st
+                        }
                     }
                 }
             }
@@ -72,14 +98,19 @@ class RadioRepository(
      * Fetches and parses latest audio episodes from any standard Podcast RSS 2.0 feed,
      * formatting every date into Beijing time `yyyy年M月d日 HH:mm`.
      */
-    suspend fun fetchPodcastEpisodes(station: RadioStation, limit: Int = 20): List<RadioEpisode> =
+    suspend fun fetchPodcastEpisodes(
+        station: RadioStation,
+        limit: Int = 20,
+        fast: Boolean = false
+    ): List<RadioEpisode> =
         withContext(Dispatchers.IO) {
             val req = Request.Builder()
                 .url(station.streamUrl)
                 .header("User-Agent", "MKMusic/1.0 Android")
                 .build()
+            val http = if (fast) quickClient else client
             val xml = runCatching {
-                client.newCall(req).execute().use { resp ->
+                http.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@withContext emptyList()
                     resp.body?.string().orEmpty()
                 }
@@ -166,24 +197,37 @@ class RadioRepository(
         }
 
     /**
-     * Fetches up to 60 live-checked domestic Chinese FM stations from Radio Browser CN,
-     * stamping each station with its verified online check date & time (`yyyy年M月d日 HH:mm`).
+     * Fetches up to [limit] live-checked domestic Chinese FM stations from Radio Browser CN
+     * with multi-mirror automatic failover (`de1` -> `fi1` -> `at1`), deduplicating strictly
+     * against built-in streams (both canonical URL and station name).
      */
     suspend fun fetchDomesticCnFmDirectory(
         existingUrls: Set<String> = emptySet(),
-        limit: Int = 60
+        existingNames: Set<String> = emptySet(),
+        limit: Int = 100
     ): List<RadioStation> = withContext(Dispatchers.IO) {
-        val url = "https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/CN?limit=$limit&order=clickcount&reverse=true&hidebroken=true"
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", "MKMusic/1.0 Android")
-            .build()
-        val body = runCatching {
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext emptyList()
-                resp.body?.string().orEmpty()
+        val mirrors = listOf(
+            "https://de1.api.radio-browser.info",
+            "https://fi1.api.radio-browser.info",
+            "https://at1.api.radio-browser.info"
+        )
+        var body = ""
+        for (host in mirrors) {
+            val url = "$host/json/stations/bycountrycodeexact/CN?limit=$limit&order=clickcount&reverse=true&hidebroken=true"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "MKMusic/1.0 Android")
+                .build()
+            val fetched = runCatching {
+                quickClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) "" else resp.body?.string().orEmpty()
+                }
+            }.getOrNull().orEmpty()
+            if (fetched.startsWith("[")) {
+                body = fetched
+                break
             }
-        }.getOrNull().orEmpty()
+        }
         if (body.isBlank()) return@withContext emptyList()
 
         val palettePairs = listOf(
@@ -193,7 +237,8 @@ class RadioRepository(
             0xFF382C22L to 0xFF735A43L,
             0xFF22283DL to 0xFF4E5B85L
         )
-        val seenNames = mutableSetOf<String>()
+        val seenKeys = existingUrls.map { canonicalStreamKey(it) }.toMutableSet()
+        val seenNames = existingNames.map { it.trim().lowercase() }.toMutableSet()
         val result = mutableListOf<RadioStation>()
         runCatching {
             val arr = JSONArray(body)
@@ -204,7 +249,8 @@ class RadioRepository(
                 val name = obj.optString("name").trim()
                 if (stream.isBlank() || name.isBlank()) continue
                 if (!stream.startsWith("http://") && !stream.startsWith("https://")) continue
-                if (stream in existingUrls || !seenNames.add(name.lowercase())) continue
+                val key = canonicalStreamKey(stream)
+                if (!seenKeys.add(key) || !seenNames.add(name.lowercase())) continue
 
                 val state = obj.optString("state").trim()
                 val tagsRaw = obj.optString("tags").split(",").map { it.trim() }.filter { it.isNotBlank() }.take(2).joinToString(" · ")
