@@ -1,0 +1,57 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 100% Symmetrical, Dead-Centered (54, 54) Minimalist Headphone Arch -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M31.6,57.0 A22.4,22.4 0 0,1 76.4,57.0"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="32"
+                android:startY="32"
+                android:endX="76"
+                android:endY="76">
+                <item android:offset="0.0" android:color="#FFFFFF" />
+                <item android:offset="1.0" android:color="#E4E9F2" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Left Sleek Capsule Earcup -->
+    <path
+        android:fillColor="#F4F7FB"
+        android:pathData="M31.8,54.6 L31.8,54.6 A3.8,3.8 0 0,1 35.6,58.4 L35.6,69.8 A3.8,3.8 0 0,1 31.8,73.6 L31.8,73.6 A3.8,3.8 0 0,1 28.0,69.8 L28.0,58.4 A3.8,3.8 0 0,1 31.8,54.6 Z" />
+
+    <!-- Right Sleek Capsule Earcup -->
+    <path
+        android:fillColor="#E9EEF6"
+        android:pathData="M76.2,54.6 L76.2,54.6 A3.8,3.8 0 0,1 80.0,58.4 L80.0,69.8 A3.8,3.8 0 0,1 76.2,73.6 L76.2,73.6 A3.8,3.8 0 0,1 72.4,69.8 L72.4,58.4 A3.8,3.8 0 0,1 76.2,54.6 Z" />
+
+    <!-- Crisp Sculptural Geometric "M" Dead-Centered Inside the Headphones -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43.6,71.4 V52.2 L54.0,62.2 L64.4,52.2 V71.4"
+        android:strokeWidth="4.3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="32"
+                android:startY="32"
+                android:endX="76"
+                android:endY="76">
+                <item android:offset="0.0" android:color="#FFFFFF" />
+                <item android:offset="1.0" android:color="#E4E9F2" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

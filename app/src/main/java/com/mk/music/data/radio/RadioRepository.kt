@@ -1,0 +1,278 @@
+package com.mk.music.data.radio
+
+import com.mk.music.data.model.RadioCategory
+import com.mk.music.data.model.RadioEpisode
+import com.mk.music.data.model.RadioStation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserFactory
+import java.io.StringReader
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+class RadioRepository(
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(14, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+) {
+    private val chinaZone: ZoneId = ZoneId.of("Asia/Shanghai")
+    private val cnDateTimeFmt = DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm", Locale.CHINA)
+    private val cnDateOnlyFmt = DateTimeFormatter.ofPattern("yyyy年M月d日", Locale.CHINA)
+
+    fun currentLiveDateTimeLabel(): String {
+        return ZonedDateTime.now(chinaZone).format(cnDateTimeFmt)
+    }
+
+    /**
+     * Concurrently probes the latest 1 episode for each RSS podcast station so cards display
+     * exact Chinese date & time (e.g. `2026年12月1日 07:30`) and latest episode title!
+     */
+    suspend fun enrichPodcastLatestMeta(stations: List<RadioStation>): List<RadioStation> = coroutineScope {
+        stations.map { st ->
+            if (!st.isRssPodcast) {
+                async {
+                    st.copy(
+                        latestDateText = st.latestDateText ?: currentLiveDateTimeLabel(),
+                        latestTimestampMs = if (st.latestTimestampMs > 0L) st.latestTimestampMs else System.currentTimeMillis()
+                    )
+                }
+            } else {
+                async(Dispatchers.IO) {
+                    val first = fetchPodcastEpisodes(st, limit = 1).firstOrNull()
+                    if (first != null) {
+                        st.copy(
+                            latestEpisodeTitle = first.title,
+                            latestDateText = first.pubDate,
+                            latestTimestampMs = first.publishedAtMs,
+                            coverUrl = first.coverUrl ?: st.coverUrl
+                        )
+                    } else {
+                        st
+                    }
+                }
+            }
+        }.awaitAll()
+    }
+
+    /**
+     * Fetches and parses latest audio episodes from any standard Podcast RSS 2.0 feed,
+     * formatting every date into Beijing time `yyyy年M月d日 HH:mm`.
+     */
+    suspend fun fetchPodcastEpisodes(station: RadioStation, limit: Int = 20): List<RadioEpisode> =
+        withContext(Dispatchers.IO) {
+            val req = Request.Builder()
+                .url(station.streamUrl)
+                .header("User-Agent", "MKMusic/1.0 Android")
+                .build()
+            val xml = runCatching {
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext emptyList()
+                    resp.body?.string().orEmpty()
+                }
+            }.getOrNull().orEmpty()
+            if (xml.isBlank()) return@withContext emptyList()
+
+            val episodes = mutableListOf<RadioEpisode>()
+            runCatching {
+                val factory = XmlPullParserFactory.newInstance().apply { isNamespaceAware = false }
+                val parser = factory.newPullParser()
+                parser.setInput(StringReader(xml))
+
+                var insideItem = false
+                var channelImage: String? = station.coverUrl
+                var title = ""
+                var pubDateRaw = ""
+                var audioUrl = ""
+                var itemImage: String? = null
+                var durationMs = 0L
+
+                var eventType = parser.eventType
+                while (eventType != XmlPullParser.END_DOCUMENT && episodes.size < limit) {
+                    when (eventType) {
+                        XmlPullParser.START_TAG -> {
+                            val tag = parser.name.lowercase()
+                            when {
+                                tag == "item" -> {
+                                    insideItem = true
+                                    title = ""
+                                    pubDateRaw = ""
+                                    audioUrl = ""
+                                    itemImage = null
+                                    durationMs = 0L
+                                }
+                                !insideItem && tag == "itunes:image" -> {
+                                    val href = parser.getAttributeValue(null, "href")
+                                    if (!href.isNullOrBlank()) channelImage = href
+                                }
+                                insideItem && tag == "title" -> {
+                                    title = parser.nextText().trim()
+                                }
+                                insideItem && tag == "pubdate" -> {
+                                    pubDateRaw = parser.nextText().trim()
+                                }
+                                insideItem && tag == "enclosure" -> {
+                                    val u = parser.getAttributeValue(null, "url").orEmpty()
+                                    if (u.isNotBlank()) audioUrl = u
+                                }
+                                insideItem && tag == "itunes:image" -> {
+                                    val href = parser.getAttributeValue(null, "href")
+                                    if (!href.isNullOrBlank()) itemImage = href
+                                }
+                                insideItem && tag == "itunes:duration" -> {
+                                    durationMs = parseDurationMs(parser.nextText().trim())
+                                }
+                            }
+                        }
+                        XmlPullParser.END_TAG -> {
+                            if (parser.name.equals("item", ignoreCase = true) && insideItem) {
+                                insideItem = false
+                                if (title.isNotBlank() && audioUrl.isNotBlank()) {
+                                    val (formattedDate, tsMs) = parseChineseDateTime(pubDateRaw)
+                                    episodes.add(
+                                        RadioEpisode(
+                                            id = "${station.id}_ep_${episodes.size}",
+                                            stationId = station.id,
+                                            stationName = station.name,
+                                            title = title,
+                                            pubDate = formattedDate,
+                                            publishedAtMs = tsMs,
+                                            audioUrl = audioUrl,
+                                            coverUrl = itemImage ?: channelImage,
+                                            durationMs = durationMs
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    eventType = parser.next()
+                }
+            }
+            episodes
+        }
+
+    /**
+     * Fetches up to 60 live-checked domestic Chinese FM stations from Radio Browser CN,
+     * stamping each station with its verified online check date & time (`yyyy年M月d日 HH:mm`).
+     */
+    suspend fun fetchDomesticCnFmDirectory(
+        existingUrls: Set<String> = emptySet(),
+        limit: Int = 60
+    ): List<RadioStation> = withContext(Dispatchers.IO) {
+        val url = "https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/CN?limit=$limit&order=clickcount&reverse=true&hidebroken=true"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "MKMusic/1.0 Android")
+            .build()
+        val body = runCatching {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext emptyList()
+                resp.body?.string().orEmpty()
+            }
+        }.getOrNull().orEmpty()
+        if (body.isBlank()) return@withContext emptyList()
+
+        val palettePairs = listOf(
+            0xFF213140L to 0xFF456682L,
+            0xFF332436L to 0xFF6B486EL,
+            0xFF21362EL to 0xFF487362L,
+            0xFF382C22L to 0xFF735A43L,
+            0xFF22283DL to 0xFF4E5B85L
+        )
+        val seenNames = mutableSetOf<String>()
+        val result = mutableListOf<RadioStation>()
+        runCatching {
+            val arr = JSONArray(body)
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                if (obj.optInt("lastcheckok", 0) != 1) continue
+                val stream = obj.optString("url_resolved").ifBlank { obj.optString("url") }
+                val name = obj.optString("name").trim()
+                if (stream.isBlank() || name.isBlank()) continue
+                if (!stream.startsWith("http://") && !stream.startsWith("https://")) continue
+                if (stream in existingUrls || !seenNames.add(name.lowercase())) continue
+
+                val state = obj.optString("state").trim()
+                val tagsRaw = obj.optString("tags").split(",").map { it.trim() }.filter { it.isNotBlank() }.take(2).joinToString(" · ")
+                val subtitle = listOf(state, tagsRaw).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "国内实时直播电台" }
+                val favicon = obj.optString("favicon").takeIf { it.startsWith("https://") }
+                val checkIso = obj.optString("lastcheckoktime_iso8601")
+                val (checkDateStr, checkTs) = parseChineseDateTime(checkIso)
+                val colors = palettePairs[i % palettePairs.size]
+
+                result.add(
+                    RadioStation(
+                        id = "cn_rb_${obj.optString("stationuuid", i.toString())}",
+                        name = name,
+                        subtitle = subtitle,
+                        category = RadioCategory.DOMESTIC_FM,
+                        streamUrl = stream,
+                        isRssPodcast = false,
+                        coverUrl = favicon,
+                        accentHexStart = colors.first,
+                        accentHexEnd = colors.second,
+                        regionLabel = state.ifBlank { "国内" },
+                        latestDateText = checkDateStr.ifBlank { currentLiveDateTimeLabel() },
+                        latestTimestampMs = if (checkTs > 0L) checkTs else System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+        result
+    }
+
+    /**
+     * Parses RFC-1123 / RFC-2822 / ISO-8601 dates into Beijing time:
+     * `2026年1月26日 08:30` (or `2026年1月26日` when time is unavailable).
+     */
+    fun parseChineseDateTime(raw: String): Pair<String, Long> {
+        if (raw.isBlank()) return "" to 0L
+        val zdt: ZonedDateTime? = runCatching {
+            ZonedDateTime.parse(raw, DateTimeFormatter.RFC_1123_DATE_TIME).withZoneSameInstant(chinaZone)
+        }.recoverCatching {
+            OffsetDateTime.parse(raw).atZoneSameInstant(chinaZone)
+        }.recoverCatching {
+            Instant.parse(raw).atZone(chinaZone)
+        }.recoverCatching {
+            // Fallback for slightly non-standard RFC dates with 2-digit year or extra spaces
+            val clean = raw.replace("UTC", "GMT").replace("  ", " ").trim()
+            ZonedDateTime.parse(clean, DateTimeFormatter.RFC_1123_DATE_TIME).withZoneSameInstant(chinaZone)
+        }.getOrNull()
+
+        if (zdt != null) {
+            val formatted = if (zdt.hour == 0 && zdt.minute == 0 && !raw.contains(":")) {
+                zdt.format(cnDateOnlyFmt)
+            } else {
+                zdt.format(cnDateTimeFmt)
+            }
+            return formatted to zdt.toInstant().toEpochMilli()
+        }
+        return raw.take(16) to 0L
+    }
+
+    private fun parseDurationMs(raw: String): Long {
+        if (raw.isBlank()) return 0L
+        val pureSec = raw.toLongOrNull()
+        if (pureSec != null) return pureSec * 1000L
+        val parts = raw.split(":").mapNotNull { it.toLongOrNull() }
+        return when (parts.size) {
+            3 -> (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000L
+            2 -> (parts[0] * 60 + parts[1]) * 1000L
+            else -> 0L
+        }
+    }
+}

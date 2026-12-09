@@ -1,0 +1,36 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Ultra-Minimalist Deep Obsidian-Slate Studio Gradient -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="10"
+                android:startY="8"
+                android:endX="98"
+                android:endY="102">
+                <item android:offset="0.0" android:color="#232834" />
+                <item android:offset="1.0" android:color="#11141C" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Whisper-Soft Top-Left Ambient Sheen -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="34"
+                android:centerY="26"
+                android:gradientRadius="64">
+                <item android:offset="0.0" android:color="#16FFFFFF" />
+                <item android:offset="1.0" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>
