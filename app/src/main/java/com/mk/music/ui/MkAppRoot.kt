@@ -510,6 +510,7 @@ private fun OverlaySheetHost(
         onExportBackup = onExportBackup,
         onImportBackup = onImportBackup,
         onCheckUpdates = viewModel::checkForUpdates,
+        onDownloadUpdate = viewModel::startUpdateDownload,
         onOpenUpdateUrl = onOpenUrl
     )
 }

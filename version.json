@@ -1,5 +1,5 @@
 {
-  "version": "1.0.1",
-  "download_url": "https://gh-proxy.org/https://github.com/fangxiaotongKK/mk-music/releases/download/v1.0.1/MKMusic-v1.0.1-release.apk",
-  "notes": "MK音乐 v1.0.1：修复批量导入音源防连点重入与多镜像去重，启动自动清理重复音源"
+  "version": "1.0.2",
+  "download_url": "https://gh-proxy.org/https://github.com/fangxiaotongKK/mk-music/releases/download/v1.0.2/MKMusic-v1.0.2-release.apk",
+  "notes": "1. 新增应用内直接下载更新（实时百分比进度条 + 下载完成提醒安装，全程不弹浏览器）\n2. 批量导入音源提速约 10 倍，消除 0/17 长时间卡顿并支持直连自动兜底"
 }

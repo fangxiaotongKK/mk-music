@@ -107,6 +107,8 @@ data class MkUiState(
     val cacheSizeMb: Double = 0.0,
     val isCheckingUpdate: Boolean = false,
     val updateResult: UpdateCheckResult? = null,
+    val updateDownloadProgress: Int? = null,
+    val downloadedUpdateApkPath: String? = null,
     val batchPluginStatus: String? = null,
     val toastMessage: String? = null
 )
@@ -128,6 +130,7 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
     private var sessionSaveJob: Job? = null
     private var autoBackupJob: Job? = null
     private var importPluginsJob: Job? = null
+    private var updateDownloadJob: Job? = null
     private var searchJob: Job? = null
 
     init {
@@ -618,42 +621,55 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
 
-                // Batch import path (deduped by BOTH canonical mirror URL and trimmed plugin name!)
-                val existingUrls = _ui.value.plugins
-                    .mapNotNull { it.sourceUrl?.let(pluginEngine::canonicalScriptUrl) }
-                    .toMutableSet()
-                val existingNames = _ui.value.plugins
-                    .map { it.name.trim().lowercase() }
-                    .toMutableSet()
-                val newlyImported = mutableListOf<InstalledPlugin>()
-                var completed = 0
+                // Streaming Semaphore(6) pipeline with live per-item progress (NO chunked(4) 0/17 stall!)
+                val existingUrls = java.util.Collections.synchronizedSet(
+                    _ui.value.plugins.mapNotNull { it.sourceUrl?.let(pluginEngine::canonicalScriptUrl) }.toMutableSet()
+                )
+                val existingNames = java.util.Collections.synchronizedSet(
+                    _ui.value.plugins.map { it.name.trim().lowercase() }.toMutableSet()
+                )
+                val newlyImported = java.util.Collections.synchronizedList(mutableListOf<InstalledPlugin>())
+                val completedCount = java.util.concurrent.atomic.AtomicInteger(0)
+                val sem = kotlinx.coroutines.sync.Semaphore(permits = 6)
 
-                urls.chunked(4).forEach { chunk ->
-                    _ui.update { it.copy(batchPluginStatus = "正在批量导入 ($completed/${urls.size})...") }
-                    val batchResults = chunk.map { u ->
-                        async {
-                            val canon = pluginEngine.canonicalScriptUrl(u)
-                            if (canon in existingUrls) return@async null
-                            runCatching {
-                                val script = pluginEngine.downloadScriptFromUrl(u)
-                                if (script.isBlank()) return@runCatching null
-                                val fallback = u.substringBeforeLast('/').substringAfterLast('/')
-                                    .ifBlank { u.substringAfterLast('/').removeSuffix(".js") }
-                                pluginEngine.inspectAndBuildPlugin(script, u, fallback)
-                            }.getOrNull()
+                _ui.update { it.copy(batchPluginStatus = "正在批量导入 (0/${urls.size})...") }
+                coroutineScope {
+                    urls.map { u ->
+                        async(Dispatchers.IO) {
+                            sem.acquire()
+                            try {
+                                val canon = pluginEngine.canonicalScriptUrl(u)
+                                if (canon !in existingUrls) {
+                                    val plugin = withTimeoutOrNull(10_000L) {
+                                        runCatching {
+                                            val script = runCatching { pluginEngine.downloadScriptFromUrl(u) }
+                                                .getOrElse {
+                                                    if (u.startsWith("https://gh-proxy.org/")) {
+                                                        pluginEngine.downloadScriptFromUrl("https://" + u.removePrefix("https://gh-proxy.org/"))
+                                                    } else throw it
+                                                }
+                                            if (script.isBlank()) return@runCatching null
+                                            val fallback = u.substringBeforeLast('/').substringAfterLast('/')
+                                                .ifBlank { u.substringAfterLast('/').removeSuffix(".js") }
+                                            pluginEngine.inspectAndBuildPlugin(script, u, fallback)
+                                        }.getOrNull()
+                                    }
+                                    if (plugin != null) {
+                                        val cleanName = plugin.name.trim().lowercase()
+                                        val canonUrl = plugin.sourceUrl?.let(pluginEngine::canonicalScriptUrl)
+                                        if (existingNames.add(cleanName)) {
+                                            if (canonUrl != null) existingUrls.add(canonUrl)
+                                            newlyImported.add(plugin.copy(name = plugin.name.trim()))
+                                        }
+                                    }
+                                }
+                            } finally {
+                                sem.release()
+                                val done = completedCount.incrementAndGet()
+                                _ui.update { it.copy(batchPluginStatus = "正在批量导入 ($done/${urls.size})...") }
+                            }
                         }
                     }.awaitAll()
-
-                    batchResults.filterNotNull().forEach { plugin ->
-                        val cleanName = plugin.name.trim().lowercase()
-                        val canonUrl = plugin.sourceUrl?.let(pluginEngine::canonicalScriptUrl)
-                        if (cleanName !in existingNames && (canonUrl == null || canonUrl !in existingUrls)) {
-                            existingNames.add(cleanName)
-                            if (canonUrl != null) existingUrls.add(canonUrl)
-                            newlyImported.add(plugin.copy(name = plugin.name.trim()))
-                        }
-                    }
-                    completed += chunk.size
                 }
 
                 if (newlyImported.isEmpty()) {
@@ -1213,9 +1229,54 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
 
     fun checkForUpdates() {
         viewModelScope.launch {
-            _ui.update { it.copy(isCheckingUpdate = true) }
+            _ui.update {
+                it.copy(
+                    isCheckingUpdate = true,
+                    downloadedUpdateApkPath = null,
+                    updateDownloadProgress = null
+                )
+            }
             val result = AppUpdateChecker.checkForUpdates(_ui.value.settings.updateCheckUrl)
             _ui.update { it.copy(isCheckingUpdate = false, updateResult = result, toastMessage = result.message) }
+        }
+    }
+
+    fun startUpdateDownload() {
+        val upd = _ui.value.updateResult ?: return
+        val url = upd.downloadUrl ?: return
+        if (updateDownloadJob?.isActive == true) return
+        updateDownloadJob = viewModelScope.launch {
+            _ui.update {
+                it.copy(
+                    updateDownloadProgress = 0,
+                    downloadedUpdateApkPath = null,
+                    toastMessage = "开始在应用内下载 v${upd.latestVersion}..."
+                )
+            }
+            val file = AppUpdateChecker.downloadApk(
+                context = getApplication(),
+                primaryUrl = url,
+                version = upd.latestVersion,
+                onProgress = { pct ->
+                    _ui.update { s -> s.copy(updateDownloadProgress = pct) }
+                }
+            )
+            if (file != null && file.exists()) {
+                _ui.update {
+                    it.copy(
+                        updateDownloadProgress = null,
+                        downloadedUpdateApkPath = file.absolutePath,
+                        toastMessage = "新版本 v${upd.latestVersion} 下载完成，请点击「立即安装」"
+                    )
+                }
+            } else {
+                _ui.update {
+                    it.copy(
+                        updateDownloadProgress = null,
+                        toastMessage = "下载失败，请检查网络后重试"
+                    )
+                }
+            }
         }
     }
 

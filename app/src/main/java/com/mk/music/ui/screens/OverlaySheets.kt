@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -186,6 +188,7 @@ fun OverlaySheetStackContainer(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onCheckUpdates: () -> Unit,
+    onDownloadUpdate: () -> Unit,
     onOpenUpdateUrl: (String) -> Unit
 ) {
     val renderedEntries = remember { mutableStateListOf<SheetLayerEntry>() }
@@ -265,6 +268,7 @@ fun OverlaySheetStackContainer(
                         onExportBackup = onExportBackup,
                         onImportBackup = onImportBackup,
                         onCheckUpdates = onCheckUpdates,
+                        onDownloadUpdate = onDownloadUpdate,
                         onOpenUpdateUrl = onOpenUpdateUrl
                     )
                 }
@@ -535,6 +539,7 @@ private fun SheetContentRouter(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onCheckUpdates: () -> Unit,
+    onDownloadUpdate: () -> Unit,
     onOpenUpdateUrl: (String) -> Unit
 ) {
     when (activeContent) {
@@ -561,6 +566,7 @@ private fun SheetContentRouter(
                     onExportBackup = onExportBackup,
                     onImportBackup = onImportBackup,
                     onCheckUpdates = onCheckUpdates,
+                    onDownloadUpdate = onDownloadUpdate,
                     onOpenUpdateUrl = onOpenUpdateUrl
                 )
 
@@ -711,9 +717,11 @@ private fun SettingsSheetBody(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onCheckUpdates: () -> Unit,
+    onDownloadUpdate: () -> Unit,
     onOpenUpdateUrl: (String) -> Unit
 ) {
     val colors = LocalMkColors.current
+    val ctx = LocalContext.current
     val shortThemeLabel: (ThemeMode) -> String = { mode ->
         when (mode) {
             ThemeMode.SYSTEM -> "系统"
@@ -722,55 +730,146 @@ private fun SettingsSheetBody(
         }
     }
 
+    fun launchApkInstaller(apkPath: String) {
+        val file = File(apkPath)
+        if (!file.exists()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.packageManager.canRequestPackageInstalls()) {
+            val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = Uri.parse("package:${ctx.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { ctx.startActivity(permIntent) }
+            return
+        }
+        val apkUri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { ctx.startActivity(installIntent) }
+    }
+
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Borderless top brand & update header (content preserved directly on frosted sheet, NO outer card box!)
+        // Borderless top brand & in-app update header (NO outer card box, NO browser jump!)
         item {
             val upd = ui.updateResult
-            Row(
+            val dlPct = ui.updateDownloadProgress
+            val readyApk = ui.downloadedUpdateApkPath
+
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 6.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "MK音乐",
-                        color = colors.textPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "v${BuildConfig.VERSION_NAME} · 极简纯净无广告",
-                        color = colors.textMuted,
-                        fontSize = 12.sp
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(colors.playButtonBg)
-                        .bouncyClickable {
-                            if (upd != null && upd.hasUpdate && !upd.downloadUrl.isNullOrBlank()) {
-                                onOpenUpdateUrl(upd.downloadUrl)
-                            } else {
-                                onCheckUpdates()
-                            }
-                        }
-                        .padding(horizontal = 15.dp, vertical = 8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = when {
-                            ui.isCheckingUpdate -> "检查中..."
-                            upd == null -> "检查更新"
-                            upd.hasUpdate -> "新版本 ${upd.latestVersion}"
-                            else -> "已是最新版本"
-                        },
-                        color = colors.playButtonFg,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "MK音乐",
+                            color = colors.textPrimary,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME} · 极简纯净无广告",
+                            color = colors.textMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.playButtonBg)
+                            .bouncyClickable(enabled = dlPct == null) {
+                                when {
+                                    readyApk != null -> launchApkInstaller(readyApk)
+                                    upd != null && upd.hasUpdate && !upd.downloadUrl.isNullOrBlank() -> {
+                                        if (upd.downloadUrl.endsWith(".apk", ignoreCase = true)) {
+                                            onDownloadUpdate()
+                                        } else {
+                                            onOpenUpdateUrl(upd.downloadUrl)
+                                        }
+                                    }
+                                    else -> onCheckUpdates()
+                                }
+                            }
+                            .padding(horizontal = 15.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = when {
+                                readyApk != null -> "立即安装"
+                                dlPct != null -> "下载中 $dlPct%"
+                                ui.isCheckingUpdate -> "检查中..."
+                                upd == null -> "检查更新"
+                                upd.hasUpdate -> "新版本 ${upd.latestVersion}"
+                                else -> "已是最新版本"
+                            },
+                            color = colors.playButtonFg,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                // Inline download progress bar or ready-to-install reminder banner
+                if (dlPct != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(colors.liquidTrack)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth((dlPct / 100f).coerceIn(0f, 1f))
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.playButtonBg)
+                            )
+                        }
+                        Text(
+                            text = "正在应用内下载 v${upd?.latestVersion.orEmpty()} · $dlPct%",
+                            color = colors.textMuted,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                } else if (readyApk != null) {
+                    BorderlessFrostedBox(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bouncyClickable(pressedScale = 0.98f) { launchApkInstaller(readyApk) },
+                        shape = RoundedCornerShape(18.dp),
+                        containerColor = colors.glassElevated,
+                        elevation = 0.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "新版本 v${upd?.latestVersion.orEmpty()} 已下载完成",
+                                color = colors.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "点此安装",
+                                color = colors.textPrimary,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
             }
         }

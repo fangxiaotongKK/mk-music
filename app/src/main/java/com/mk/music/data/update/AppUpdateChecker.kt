@@ -1,5 +1,6 @@
 package com.mk.music.data.update
 
+import android.content.Context
 import com.mk.music.BuildConfig
 import com.mk.music.data.model.UpdateCheckResult
 import kotlinx.coroutines.Dispatchers
@@ -7,6 +8,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
 object AppUpdateChecker {
@@ -14,6 +17,14 @@ object AppUpdateChecker {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
+        .build()
+
+    private val downloadClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
         .build()
 
     private const val FALLBACK_VERSION_JSON =
@@ -87,6 +98,86 @@ object AppUpdateChecker {
             releaseNotes = "",
             message = "当前已是最新版本 v$currentVersion"
         )
+    }
+
+    /**
+     * Streams the release APK directly into app cache (`apk_updates/`) with real-time 0..100% progress,
+     * auto-falling back between gh-proxy mirror and direct GitHub URL, and validating APK ZIP magic bytes.
+     */
+    suspend fun downloadApk(
+        context: Context,
+        primaryUrl: String,
+        version: String,
+        onProgress: (Int) -> Unit
+    ): File? = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "apk_updates").apply { mkdirs() }
+        // Clean up any stale APKs before downloading
+        dir.listFiles()?.forEach { it.delete() }
+
+        val candidates = buildList {
+            add(primaryUrl)
+            if (primaryUrl.startsWith("https://gh-proxy.org/https://")) {
+                add(primaryUrl.removePrefix("https://gh-proxy.org/"))
+            } else if (primaryUrl.startsWith("https://github.com/")) {
+                add("https://gh-proxy.org/$primaryUrl")
+            }
+        }.distinct()
+
+        val safeVer = version.filter { it.isLetterOrDigit() || it == '.' || it == '-' }.ifBlank { "latest" }
+        val targetFile = File(dir, "MKMusic-v$safeVer-release.apk")
+        val tmpFile = File(dir, "MKMusic-v$safeVer.tmp")
+
+        for (url in candidates) {
+            val ok = runCatching {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "MKMusic/${BuildConfig.VERSION_NAME}")
+                    .build()
+                downloadClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching false
+                    val body = resp.body ?: return@runCatching false
+                    val total = body.contentLength()
+                    onProgress(0)
+                    var lastPct = 0
+                    var downloaded = 0L
+                    val buf = ByteArray(16 * 1024)
+                    var firstTwoOk = false
+
+                    FileOutputStream(tmpFile).use { out ->
+                        body.byteStream().use { input ->
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read < 0) break
+                                if (downloaded == 0L && read >= 2) {
+                                    // APK files are ZIP archives starting with 'P' (0x50) 'K' (0x4B)
+                                    firstTwoOk = (buf[0] == 0x50.toByte() && buf[1] == 0x4B.toByte())
+                                }
+                                out.write(buf, 0, read)
+                                downloaded += read
+                                if (total > 0L) {
+                                    val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 99)
+                                    if (pct != lastPct) {
+                                        lastPct = pct
+                                        onProgress(pct)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!firstTwoOk || downloaded < 1_000_000L) {
+                        tmpFile.delete()
+                        return@runCatching false
+                    }
+                    if (targetFile.exists()) targetFile.delete()
+                    tmpFile.renameTo(targetFile)
+                    onProgress(100)
+                    true
+                }
+            }.getOrDefault(false)
+            if (ok && targetFile.exists()) return@withContext targetFile
+            tmpFile.delete()
+        }
+        null
     }
 
     private fun compareSemVer(a: String, b: String): Int {
