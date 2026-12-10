@@ -53,6 +53,14 @@ class PlaybackService : MediaSessionService() {
             ).also { sharedCache = it }
         }
 
+        val podcastHostMarkers = listOf(
+            "xmcdn.com", "ximalaya.com", "wavpub.com", "lizhi.fm", "typlog.com",
+            "fireside.fm", "xyzcdn.net", "vistopia.com.cn", "transistor.fm",
+            "beehiiv.com", "podtrac.com", "chrt.fm", "buzzsprout.com", "anchor.fm",
+            "libsyn.com", "simplecast.com", "megaphone.fm", "omny.fm", "acast.com",
+            "podbean.com", "firstory.me", "soundon.fm"
+        )
+
         val okHttp = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
@@ -60,6 +68,24 @@ class PlaybackService : MediaSessionService() {
             .retryOnConnectionFailure(true)
             .followRedirects(true)
             .followSslRedirects(true)
+            // Network interceptor runs on EVERY redirect hop so redirected podcast CDNs
+            // (e.g. tk.wavpub.com / jt.ximalaya.com -> podcast.xmcdn.com) always receive
+            // a standard podcast player User-Agent instead of a browser UA that triggers 403!
+            .addNetworkInterceptor { chain ->
+                val req = chain.request()
+                val host = req.url.host.lowercase()
+                val isPodcastCdn = podcastHostMarkers.any { host.contains(it) }
+                if (isPodcastCdn) {
+                    chain.proceed(
+                        req.newBuilder()
+                            .header("User-Agent", "Podcasts/1690.10")
+                            .removeHeader("Referer")
+                            .build()
+                    )
+                } else {
+                    chain.proceed(req)
+                }
+            }
             .build()
 
         val upstreamFactory = DefaultDataSource.Factory(

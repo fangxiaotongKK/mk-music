@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.CircularProgressIndicator
@@ -182,6 +183,8 @@ fun OverlaySheetStackContainer(
     onTestPlugin: (com.mk.music.data.model.InstalledPlugin) -> Unit,
     onBatchTestPlugins: () -> Unit,
     onAddCustomRadio: (String, String, RadioCategory, Boolean) -> Unit,
+    onPlayRadioStation: (RadioStation) -> Unit,
+    onRemoveCustomRadio: (String) -> Unit,
     onSearchOnlinePodcasts: (String) -> Unit,
     onToggleSubscribePodcast: (PodcastSearchResult, RadioCategory?) -> Unit,
     onPreviewOnlinePodcast: (PodcastSearchResult) -> Unit,
@@ -265,6 +268,8 @@ fun OverlaySheetStackContainer(
                         onTestPlugin = onTestPlugin,
                         onBatchTestPlugins = onBatchTestPlugins,
                         onAddCustomRadio = onAddCustomRadio,
+                        onPlayRadioStation = onPlayRadioStation,
+                        onRemoveCustomRadio = onRemoveCustomRadio,
                         onSearchOnlinePodcasts = onSearchOnlinePodcasts,
                         onToggleSubscribePodcast = onToggleSubscribePodcast,
                         onPreviewOnlinePodcast = onPreviewOnlinePodcast,
@@ -539,6 +544,8 @@ private fun SheetContentRouter(
     onTestPlugin: (com.mk.music.data.model.InstalledPlugin) -> Unit,
     onBatchTestPlugins: () -> Unit,
     onAddCustomRadio: (String, String, RadioCategory, Boolean) -> Unit,
+    onPlayRadioStation: (RadioStation) -> Unit,
+    onRemoveCustomRadio: (String) -> Unit,
     onSearchOnlinePodcasts: (String) -> Unit,
     onToggleSubscribePodcast: (PodcastSearchResult, RadioCategory?) -> Unit,
     onPreviewOnlinePodcast: (PodcastSearchResult) -> Unit,
@@ -609,6 +616,7 @@ private fun SheetContentRouter(
                 ActiveSheet.RadioImport -> RadioImportSheetBody(
                     ui = ui,
                     onAddCustomRadio = onAddCustomRadio,
+                    onPlayRadioStation = onPlayRadioStation,
                     onSearchOnlinePodcasts = onSearchOnlinePodcasts,
                     onToggleSubscribePodcast = onToggleSubscribePodcast,
                     onPreviewOnlinePodcast = onPreviewOnlinePodcast
@@ -682,7 +690,10 @@ private fun SheetContentRouter(
                     station = activeContent.station,
                     episodes = ui.podcastEpisodes,
                     isLoading = ui.isLoadingEpisodes,
-                    onPlayEpisode = { ep -> onPlayPodcastEpisode(ep, ui.podcastEpisodes) }
+                    onPlayEpisode = { ep -> onPlayPodcastEpisode(ep, ui.podcastEpisodes) },
+                    onUnsubscribe = if (activeContent.station.isCustom) {
+                        { onRemoveCustomRadio(activeContent.station.id) }
+                    } else null
                 )
 
                 is ActiveSheet.ChartDetail -> TrackListSheetBody(
@@ -1825,17 +1836,54 @@ private fun PodcastEpisodesSheetBody(
     station: RadioStation,
     episodes: List<RadioEpisode>,
     isLoading: Boolean,
-    onPlayEpisode: (RadioEpisode) -> Unit
+    onPlayEpisode: (RadioEpisode) -> Unit,
+    onUnsubscribe: (() -> Unit)? = null
 ) {
     val colors = LocalMkColors.current
+    val isXyzRestricted = remember(station.streamUrl) {
+        station.streamUrl.contains("xyzfm.space", ignoreCase = true)
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .height(460.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(station.name, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        Text(station.subtitle, color = colors.textMuted, fontSize = 12.5.sp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = station.name,
+                    color = colors.textPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = station.subtitle,
+                    color = colors.textMuted,
+                    fontSize = 12.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (onUnsubscribe != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.chipInactive)
+                        .bouncyClickable(onClick = onUnsubscribe)
+                        .padding(horizontal = 11.dp, vertical = 6.dp)
+                ) {
+                    Text("取消订阅", color = colors.textMuted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
 
         Crossfade(
             targetState = isLoading,
@@ -1849,7 +1897,33 @@ private fun PodcastEpisodesSheetBody(
                 }
             } else if (episodes.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("暂未拉取到最新节目，请检查网络连接", color = colors.textMuted, fontSize = 13.sp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    ) {
+                        Text(
+                            text = if (isXyzRestricted) {
+                                "该播客托管于小宇宙（xyzfm.space），平台开启了 IP 访问限制，国内非官方客户端无法直接拉取单集"
+                            } else {
+                                "暂未拉取到最新节目，该源可能已关闭公开访问或网络波动"
+                            },
+                            color = colors.textMuted,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp
+                        )
+                        if (onUnsubscribe != null) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.chipInactive)
+                                    .bouncyClickable(onClick = onUnsubscribe)
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                            ) {
+                                Text("从我的电台移除", color = colors.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
                 }
             } else {
                 LazyColumn(
@@ -1892,13 +1966,14 @@ private fun PodcastEpisodesSheetBody(
 private fun RadioImportSheetBody(
     ui: MkUiState,
     onAddCustomRadio: (String, String, RadioCategory, Boolean) -> Unit,
+    onPlayRadioStation: (RadioStation) -> Unit,
     onSearchOnlinePodcasts: (String) -> Unit,
     onToggleSubscribePodcast: (PodcastSearchResult, RadioCategory?) -> Unit,
     onPreviewOnlinePodcast: (PodcastSearchResult) -> Unit
 ) {
     val colors = LocalMkColors.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var mode by remember { mutableStateOf(0) } // 0 = 全网搜播客, 1 = 手动加链接
+    var mode by remember { mutableStateOf(0) } // 0 = 搜电台与播客, 1 = 手动加链接
     var query by remember { mutableStateOf(ui.podcastSearchQuery) }
     var targetCat by remember { mutableStateOf<RadioCategory?>(null) } // null = 自动归类
 
@@ -1907,6 +1982,24 @@ private fun RadioImportSheetBody(
     var url by remember { mutableStateOf("") }
     var isRss by remember { mutableStateOf(false) }
     var selectedCat by remember { mutableStateOf(RadioCategory.AI_TECH) }
+
+    // Real-time local FM & podcast station matches (instant 0ms filtering!)
+    val localMatches = remember(query, ui.customRadios, ui.builtInRadios, ui.domesticDirectoryRadios) {
+        val q = query.trim().lowercase()
+        if (q.isBlank()) {
+            emptyList()
+        } else {
+            (ui.customRadios + ui.builtInRadios + ui.domesticDirectoryRadios)
+                .distinctBy { it.id }
+                .filter { st ->
+                    st.name.lowercase().contains(q) ||
+                        st.subtitle.lowercase().contains(q) ||
+                        st.regionLabel.lowercase().contains(q) ||
+                        st.category.label.lowercase().contains(q)
+                }
+                .take(15)
+        }
+    }
 
     // Canonical URL sets for instant "已订阅 / 内置" badge detection
     val subscribedKeys = remember(ui.customRadios) {
@@ -1917,7 +2010,7 @@ private fun RadioImportSheetBody(
     }
 
     val hotKeywords = remember {
-        listOf("AI大模型", "商业财经", "故事", "脱口秀", "历史人文", "助眠", "科技", "心理")
+        listOf("交通", "音乐", "AI大模型", "商业财经", "故事", "脱口秀", "历史人文", "助眠")
     }
 
     Column(
@@ -1933,7 +2026,7 @@ private fun RadioImportSheetBody(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (mode == 0) "全网播客订阅" else "手动添加电台",
+                text = if (mode == 0) "搜电台与播客" else "手动添加源",
                 color = colors.textPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold
@@ -1945,7 +2038,7 @@ private fun RadioImportSheetBody(
                     .padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                listOf(0 to "搜播客", 1 to "填链接").forEach { (idx, label) ->
+                listOf(0 to "搜索", 1 to "填链接").forEach { (idx, label) ->
                     val active = mode == idx
                     Box(
                         modifier = Modifier
@@ -1975,7 +2068,7 @@ private fun RadioImportSheetBody(
                 Box(modifier = Modifier.weight(1f)) {
                     FrostedInputBox(
                         value = query,
-                        placeholder = "搜节目名 / 主播（如：声动、十字路口、张小珺）",
+                        placeholder = "搜省市电台、FM 频率或全网播客名称",
                         onValueChange = { query = it },
                         imeAction = ImeAction.Search,
                         onSubmit = {
@@ -1997,7 +2090,7 @@ private fun RadioImportSheetBody(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
-                        contentDescription = "搜索播客",
+                        contentDescription = "搜索电台与播客",
                         tint = colors.playButtonFg,
                         modifier = Modifier.size(19.dp)
                     )
@@ -2045,33 +2138,34 @@ private fun RadioImportSheetBody(
                 }
             }
 
-            // Search body (Loading / Empty + Hot Keywords / Results)
+            // Unified Search Body: instant local FM/podcast matches + online podcast directory
+            val hasAnyResults = localMatches.isNotEmpty() || ui.podcastSearchResults.isNotEmpty()
             Crossfade(
-                targetState = Triple(ui.isSearchingPodcasts, ui.podcastSearchResults.isEmpty(), ui.podcastSearchQuery.isBlank()),
-                animationSpec = tween(200),
+                targetState = Triple(ui.isSearchingPodcasts && localMatches.isEmpty(), !hasAnyResults, query.isBlank()),
+                animationSpec = tween(180),
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 label = "podcast_search_fade"
-            ) { (searching, empty, blankQuery) ->
+            ) { (onlyLoading, noResults, blankQuery) ->
                 when {
-                    searching -> {
+                    onlyLoading -> {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 CircularProgressIndicator(color = colors.textPrimary, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
-                                Text("正在搜索全网公开播客目录...", color = colors.textMuted, fontSize = 12.sp)
+                                Text("正在搜索全网公开播客...", color = colors.textMuted, fontSize = 12.sp)
                             }
                         }
                     }
 
-                    empty -> {
+                    noResults -> {
                         Column(
                             modifier = Modifier.fillMaxSize().padding(top = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = if (blankQuery) "热门发现 · 点一下立刻搜" else "未找到相关公开播客，换个关键词试试",
+                                text = if (blankQuery) "热门发现 · 点一下立刻搜" else "未找到相关电台或公开播客，换个关键词试试",
                                 color = colors.textMuted,
                                 fontSize = 12.sp
                             )
@@ -2093,7 +2187,7 @@ private fun RadioImportSheetBody(
                                 }
                             }
                             Text(
-                                text = "点击搜索结果可直接试听最新一期，点右侧「订阅」一键加入电台列表并持续同步更新。",
+                                text = "输入关键词可实时筛选站内 FM 直播电台，点搜索按钮可同时检索全网公开播客并一键订阅。",
                                 color = colors.textSoft,
                                 fontSize = 11.5.sp,
                                 lineHeight = 17.sp
@@ -2106,105 +2200,233 @@ private fun RadioImportSheetBody(
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(ui.podcastSearchResults, key = { "psr_${it.id}_${it.feedUrl}" }) { item ->
-                                val key = item.feedUrl.trim().lowercase()
-                                    .removePrefix("https://").removePrefix("http://").substringBefore("?")
-                                val isSubscribed = key in subscribedKeys
-                                val isBuiltIn = key in builtInKeys
-
-                                BorderlessFrostedBox(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .bouncyClickable(pressedScale = 0.98f) {
-                                            onPreviewOnlinePodcast(item)
-                                        },
-                                    shape = RoundedCornerShape(18.dp),
-                                    containerColor = colors.glassSurface
-                                ) {
-                                    Row(
+                            if (localMatches.isNotEmpty()) {
+                                item(key = "sec_local_radios") {
+                                    Text(
+                                        text = "站内电台与播客 · ${localMatches.size}",
+                                        color = colors.textSoft,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                                    )
+                                }
+                                items(localMatches, key = { "loc_${it.id}" }) { st ->
+                                    BorderlessFrostedBox(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                            .bouncyClickable(pressedScale = 0.98f) {
+                                                keyboard?.hide()
+                                                onPlayRadioStation(st)
+                                            },
+                                        shape = RoundedCornerShape(18.dp),
+                                        containerColor = colors.glassSurface
                                     ) {
-                                        Box(
+                                        Row(
                                             modifier = Modifier
-                                                .size(46.dp)
-                                                .clip(RoundedCornerShape(12.dp)),
-                                            contentAlignment = Alignment.Center
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            RadioCardArtBackdrop(seed = item.id + item.name, modifier = Modifier.fillMaxSize())
-                                            Icon(
-                                                imageVector = Icons.Rounded.Podcasts,
-                                                contentDescription = null,
-                                                tint = Color.White.copy(alpha = 0.8f),
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            if (!item.coverUrl.isNullOrBlank()) {
-                                                AsyncImage(
-                                                    model = item.coverUrl,
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(RoundedCornerShape(12.dp)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                RadioCardArtBackdrop(seed = st.id + st.name, modifier = Modifier.fillMaxSize())
+                                                Icon(
+                                                    imageVector = if (st.isRssPodcast) Icons.Rounded.Podcasts else Icons.Rounded.Radio,
                                                     contentDescription = null,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize()
+                                                    tint = Color.White.copy(alpha = 0.85f),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                if (!st.coverUrl.isNullOrBlank()) {
+                                                    AsyncImage(
+                                                        model = st.coverUrl,
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = st.name,
+                                                    color = colors.textPrimary,
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = "${st.category.label} · ${st.subtitle}",
+                                                    color = colors.textMuted,
+                                                    fontSize = 11.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colors.chipInactive),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PlayArrow,
+                                                    contentDescription = "播放",
+                                                    tint = colors.textPrimary,
+                                                    modifier = Modifier.size(17.dp)
                                                 )
                                             }
                                         }
+                                    }
+                                }
+                            }
 
-                                        Spacer(modifier = Modifier.width(10.dp))
-
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = item.name,
-                                                color = colors.textPrimary,
-                                                fontSize = 13.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            val meta = buildList {
-                                                if (item.artist.isNotBlank()) add(item.artist)
-                                                if (item.genre.isNotBlank()) add(item.genre)
-                                                if (item.episodeCount > 0) add("${item.episodeCount}期")
-                                            }.joinToString(" · ").ifBlank { item.suggestedCategory.label }
-                                            Text(
-                                                text = meta,
-                                                color = colors.textMuted,
-                                                fontSize = 11.5.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-
+                            if (ui.isSearchingPodcasts) {
+                                item(key = "sec_online_loading") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CircularProgressIndicator(color = colors.textMuted, strokeWidth = 1.6.dp, modifier = Modifier.size(14.dp))
                                         Spacer(modifier = Modifier.width(8.dp))
+                                        Text("正在检索全网公开播客...", color = colors.textMuted, fontSize = 11.5.sp)
+                                    }
+                                }
+                            } else if (ui.podcastSearchResults.isNotEmpty()) {
+                                item(key = "sec_online_podcasts") {
+                                    Text(
+                                        text = "全网公开播客 · ${ui.podcastSearchResults.size}",
+                                        color = colors.textSoft,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                                    )
+                                }
+                                items(ui.podcastSearchResults, key = { "psr_${it.id}_${it.feedUrl}" }) { item ->
+                                    val key = item.feedUrl.trim().lowercase()
+                                        .removePrefix("https://").removePrefix("http://").substringBefore("?")
+                                    val isSubscribed = key in subscribedKeys
+                                    val isBuiltIn = key in builtInKeys
+                                    val isXyzRestricted = item.feedUrl.contains("xyzfm.space", ignoreCase = true)
 
-                                        Box(
+                                    BorderlessFrostedBox(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .bouncyClickable(pressedScale = 0.98f) {
+                                                onPreviewOnlinePodcast(item)
+                                            },
+                                        shape = RoundedCornerShape(18.dp),
+                                        containerColor = colors.glassSurface
+                                    ) {
+                                        Row(
                                             modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(
-                                                    when {
-                                                        isBuiltIn || isSubscribed -> colors.chipInactive
-                                                        else -> colors.playButtonBg
-                                                    }
-                                                )
-                                                .bouncyClickable(pressedScale = 0.90f) {
-                                                    onToggleSubscribePodcast(item, targetCat)
-                                                }
-                                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(
-                                                text = when {
-                                                    isBuiltIn -> "已内置"
-                                                    isSubscribed -> "已订阅"
-                                                    else -> "+ 订阅"
-                                                },
-                                                color = when {
-                                                    isBuiltIn || isSubscribed -> colors.textMuted
-                                                    else -> colors.playButtonFg
-                                                },
-                                                fontSize = 11.5.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(46.dp)
+                                                    .clip(RoundedCornerShape(12.dp)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                RadioCardArtBackdrop(seed = item.id + item.name, modifier = Modifier.fillMaxSize())
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Podcasts,
+                                                    contentDescription = null,
+                                                    tint = Color.White.copy(alpha = 0.8f),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                if (!item.coverUrl.isNullOrBlank()) {
+                                                    AsyncImage(
+                                                        model = item.coverUrl,
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.width(10.dp))
+
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    Text(
+                                                        text = item.name,
+                                                        color = colors.textPrimary,
+                                                        fontSize = 13.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    if (isXyzRestricted) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(5.dp))
+                                                                .background(colors.chipInactive)
+                                                                .padding(horizontal = 4.5.dp, vertical = 1.dp)
+                                                        ) {
+                                                            Text("平台受限", color = colors.textSoft, fontSize = 9.sp)
+                                                        }
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                val meta = buildList {
+                                                    if (item.artist.isNotBlank()) add(item.artist)
+                                                    if (item.genre.isNotBlank()) add(item.genre)
+                                                    if (item.episodeCount > 0) add("${item.episodeCount}期")
+                                                }.joinToString(" · ").ifBlank { item.suggestedCategory.label }
+                                                Text(
+                                                    text = meta,
+                                                    color = colors.textMuted,
+                                                    fontSize = 11.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+
+                                            Spacer(modifier = Modifier.width(8.dp))
+
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        when {
+                                                            isBuiltIn || isSubscribed -> colors.chipInactive
+                                                            else -> colors.playButtonBg
+                                                        }
+                                                    )
+                                                    .bouncyClickable(pressedScale = 0.90f) {
+                                                        onToggleSubscribePodcast(item, targetCat)
+                                                    }
+                                                    .padding(horizontal = 11.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = when {
+                                                        isBuiltIn -> "已内置"
+                                                        isSubscribed -> "已订阅"
+                                                        else -> "+ 订阅"
+                                                    },
+                                                    color = when {
+                                                        isBuiltIn || isSubscribed -> colors.textMuted
+                                                        else -> colors.playButtonFg
+                                                    },
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
                                         }
                                     }
                                 }

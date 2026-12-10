@@ -1,5 +1,5 @@
 {
-  "version": "1.0.5",
-  "download_url": "https://gh-proxy.org/https://github.com/fangxiaotongKK/mk-music/releases/download/v1.0.5/MKMusic-v1.0.5-release.apk",
-  "notes": "1. 新增「全网搜播客一键订阅」：电台页点搜索或加号即可按名称/主播直搜全网公开播客，支持先试听最新一期、自动归类一键订阅/退订\n2. 修复《声动早咖啡》《程一电台》旧源停更问题，全量核验切换至 2026 最新日更官方源\n3. 将「AI科技」分类调整至「收藏」后并新增《AI炼金术》"
+  "version": "1.0.6",
+  "download_url": "https://gh-proxy.org/https://github.com/fangxiaotongKK/mk-music/releases/download/v1.0.6/MKMusic-v1.0.6-release.apk",
+  "notes": "1. 彻底修复喜马拉雅/声湃系播客（声动早咖啡、黑水公园、硬核说、大内密谈、日谈公园、天才捕手FM 等）点击播放转圈无法播放的 403 问题\n2. 顶部「在线」更名为「音乐」，迷你播放器旁放大镜按页面智能区分（音乐/曲库搜音乐，电台页搜站内FM与全网播客），移除电台顶栏隐蔽搜索按钮\n3. 优化小宇宙受限源清晰标注，播客详情弹窗支持一键取消订阅"
 }

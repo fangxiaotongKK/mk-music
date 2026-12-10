@@ -667,6 +667,22 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
         openPodcastEpisodes(tempStation)
     }
 
+    fun removeCustomRadio(stationId: String) {
+        val target = _ui.value.customRadios.firstOrNull { it.id == stationId } ?: return
+        val updated = _ui.value.customRadios.filterNot { it.id == stationId }
+        val updatedFavs = _ui.value.favoriteRadioIds - stationId
+        _ui.update { cur ->
+            val topIsThis = (cur.homeSheetStack.lastOrNull() as? ActiveSheet.PodcastEpisodes)?.station?.id == stationId
+            cur.copy(
+                customRadios = updated,
+                favoriteRadioIds = updatedFavs,
+                homeSheetStack = if (topIsThis) cur.homeSheetStack.dropLast(1) else cur.homeSheetStack,
+                toastMessage = "已取消订阅：${target.name}"
+            )
+        }
+        persist { copy(customRadios = updated, favoriteRadioIds = updatedFavs.toList()) }
+    }
+
     // ==================== Plugin Engine + Live LX Catalog ====================
 
     fun importPluginScript(rawScript: String, fallbackName: String, sourceUrl: String? = null) {

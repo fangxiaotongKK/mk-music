@@ -94,7 +94,7 @@ fun MkAppRoot(
         viewModel.playback.map { it.statusMessage }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
 
-    val spaceTitles = remember { listOf("在线", "电台", "曲库") }
+    val spaceTitles = remember { listOf("音乐", "电台", "曲库") }
     val spacePagerState = rememberPagerState(initialPage = 0, pageCount = { spaceTitles.size })
     val homeHazeState = remember { HazeState() }
     val playerHazeState = remember { HazeState() }
@@ -279,6 +279,13 @@ fun MkAppRoot(
                 viewModel = viewModel,
                 hazeState = homeHazeState,
                 isCoveredByNowPlaying = ui.isNowPlayingOpen,
+                onOpenSearch = {
+                    if (spacePagerState.currentPage == 1) {
+                        viewModel.openSheet(ActiveSheet.RadioImport)
+                    } else {
+                        viewModel.openSheet(ActiveSheet.Search)
+                    }
+                },
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
@@ -390,6 +397,7 @@ private fun BottomDockHost(
     viewModel: MkViewModel,
     hazeState: HazeState,
     isCoveredByNowPlaying: Boolean,
+    onOpenSearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     // Freeze 350ms progress ticks on the hidden Mini Player when full-screen Now Playing covers it (saves GPU blur power!)
@@ -404,7 +412,7 @@ private fun BottomDockHost(
         playback = playback,
         onOpenNowPlaying = viewModel::openNowPlaying,
         onTogglePlay = viewModel.playerController::togglePlayPause,
-        onOpenSearch = { viewModel.openSheet(ActiveSheet.Search) },
+        onOpenSearch = onOpenSearch,
         hazeState = hazeState,
         modifier = modifier
     )
@@ -496,6 +504,11 @@ private fun OverlaySheetHost(
         onTestPlugin = viewModel::testPlugin,
         onBatchTestPlugins = viewModel::batchTestAndFilterPlugins,
         onAddCustomRadio = viewModel::addCustomRadio,
+        onPlayRadioStation = { station ->
+            viewModel.playRadioStation(station)
+            if (!station.isRssPodcast) viewModel.openNowPlaying()
+        },
+        onRemoveCustomRadio = viewModel::removeCustomRadio,
         onSearchOnlinePodcasts = viewModel::searchOnlinePodcasts,
         onToggleSubscribePodcast = viewModel::toggleSubscribeOnlinePodcast,
         onPreviewOnlinePodcast = viewModel::previewOnlinePodcast,
