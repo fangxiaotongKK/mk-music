@@ -1,5 +1,6 @@
 package com.mk.music.data.radio
 
+import com.mk.music.data.model.PodcastSearchResult
 import com.mk.music.data.model.RadioCategory
 import com.mk.music.data.model.RadioEpisode
 import com.mk.music.data.model.RadioStation
@@ -13,9 +14,11 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
+import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.StringReader
+import java.net.URLEncoder
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -280,6 +283,92 @@ class RadioRepository(
             }
         }
         result
+    }
+
+    /**
+     * Searches public Chinese/global podcasts via Apple's official iTunes Podcast Search API
+     * and returns verified RSS feed URLs ready for 1-tap subscription or instant episode preview.
+     */
+    suspend fun searchOnlinePodcasts(
+        query: String,
+        limit: Int = 25
+    ): List<PodcastSearchResult> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return@withContext emptyList()
+        val encoded = URLEncoder.encode(trimmed, "UTF-8")
+
+        fun fetchByCountry(country: String): List<PodcastSearchResult> {
+            val url = "https://itunes.apple.com/search?media=podcast&country=$country&limit=$limit&term=$encoded"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "MKMusic/1.0 Android")
+                .build()
+            val body = runCatching {
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) "" else resp.body?.string().orEmpty()
+                }
+            }.getOrNull().orEmpty()
+            if (body.isBlank()) return emptyList()
+
+            val out = mutableListOf<PodcastSearchResult>()
+            val seenFeeds = mutableSetOf<String>()
+            runCatching {
+                val arr = JSONObject(body).optJSONArray("results") ?: return@runCatching
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val feed = o.optString("feedUrl").trim()
+                    val name = o.optString("collectionName").trim()
+                    if (feed.isBlank() || name.isBlank()) continue
+                    if (!feed.startsWith("http://") && !feed.startsWith("https://")) continue
+                    if (!seenFeeds.add(canonicalStreamKey(feed))) continue
+
+                    val artist = o.optString("artistName").trim()
+                    val genre = o.optString("primaryGenreName").trim()
+                    val cover = o.optString("artworkUrl600")
+                        .ifBlank { o.optString("artworkUrl100") }
+                        .takeIf { it.startsWith("http") }
+                    val count = o.optInt("trackCount", 0)
+                    val id = o.optString("collectionId", "pod_$i")
+
+                    out.add(
+                        PodcastSearchResult(
+                            id = id,
+                            name = name,
+                            artist = artist,
+                            feedUrl = feed,
+                            coverUrl = cover,
+                            genre = genre,
+                            episodeCount = count,
+                            suggestedCategory = inferPodcastCategory(name, genre)
+                        )
+                    )
+                }
+            }
+            return out
+        }
+
+        val cn = fetchByCountry("cn")
+        if (cn.isNotEmpty()) cn else fetchByCountry("us")
+    }
+
+    private fun inferPodcastCategory(name: String, genre: String): RadioCategory {
+        val text = "$name $genre".lowercase()
+        return when {
+            text.contains("科技") || text.contains("tech") || text.contains("ai") ||
+                text.contains("编程") || text.contains("开发") || text.contains("极客") ||
+                text.contains("人工智能") || text.contains("游戏") || text.contains("硅谷") -> RadioCategory.AI_TECH
+            text.contains("新闻") || text.contains("news") || text.contains("商业") ||
+                text.contains("business") || text.contains("财经") || text.contains("投资") ||
+                text.contains("经济") || text.contains("理财") -> RadioCategory.NEWS
+            text.contains("喜剧") || text.contains("comedy") || text.contains("相声") ||
+                text.contains("脱口秀") || text.contains("闲聊") || text.contains("电影") ||
+                text.contains("吐槽") -> RadioCategory.COMEDY
+            text.contains("助眠") || text.contains("睡眠") || text.contains("sleep") ||
+                text.contains("冥想") || text.contains("白噪音") || text.contains("晚安") ||
+                text.contains("情感") || text.contains("治愈") || text.contains("深夜") -> RadioCategory.SLEEP
+            text.contains("音乐") || text.contains("music") -> RadioCategory.CN_MUSIC
+            else -> RadioCategory.CULTURE
+        }
     }
 
     /**

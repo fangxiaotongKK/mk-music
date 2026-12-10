@@ -41,12 +41,12 @@ data class LyricLine(
 enum class RadioCategory(val label: String) {
     DOMESTIC_FM("交通综合"),
     FAVORITES("收藏"),
+    AI_TECH("AI科技"),
     CN_MUSIC("音乐电台"),
     NEWS("新闻财经"),
     CULTURE("人文故事"),
     COMEDY("相声闲聊"),
     SLEEP("助眠轻音"),
-    AI_TECH("AI科技"),
     GLOBAL("国际精选")
 }
 
@@ -80,6 +80,17 @@ data class RadioEpisode(
     val audioUrl: String,
     val coverUrl: String?,
     val durationMs: Long = 0L
+)
+
+data class PodcastSearchResult(
+    val id: String,
+    val name: String,
+    val artist: String,
+    val feedUrl: String,
+    val coverUrl: String? = null,
+    val genre: String = "",
+    val episodeCount: Int = 0,
+    val suggestedCategory: RadioCategory = RadioCategory.CULTURE
 )
 
 @Serializable

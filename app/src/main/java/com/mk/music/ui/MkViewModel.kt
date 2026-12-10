@@ -17,6 +17,7 @@ import com.mk.music.data.model.OnlinePlaylist
 import com.mk.music.data.model.OnlineZoneTag
 import com.mk.music.data.model.PersistedStore
 import com.mk.music.data.model.PluginType
+import com.mk.music.data.model.PodcastSearchResult
 import com.mk.music.data.model.RadioCategory
 import com.mk.music.data.model.RadioEpisode
 import com.mk.music.data.model.RadioStation
@@ -95,6 +96,9 @@ data class MkUiState(
     val isLoadingDomesticFm: Boolean = false,
     val podcastEpisodes: List<RadioEpisode> = emptyList(),
     val isLoadingEpisodes: Boolean = false,
+    val podcastSearchQuery: String = "",
+    val podcastSearchResults: List<PodcastSearchResult> = emptyList(),
+    val isSearchingPodcasts: Boolean = false,
     val searchQuery: String = "",
     val searchResults: List<Track> = emptyList(),
     val searchAlbums: List<OnlineAlbum> = emptyList(),
@@ -132,6 +136,7 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
     private var importPluginsJob: Job? = null
     private var updateDownloadJob: Job? = null
     private var searchJob: Job? = null
+    private var podcastSearchJob: Job? = null
 
     init {
         playerController.connect()
@@ -571,6 +576,95 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         persist { copy(customRadios = updated) }
+    }
+
+    fun searchOnlinePodcasts(query: String) {
+        val trimmed = query.trim()
+        _ui.update { it.copy(podcastSearchQuery = query) }
+        podcastSearchJob?.cancel()
+        if (trimmed.isBlank()) {
+            _ui.update { it.copy(podcastSearchResults = emptyList(), isSearchingPodcasts = false) }
+            return
+        }
+        podcastSearchJob = viewModelScope.launch {
+            _ui.update { it.copy(isSearchingPodcasts = true) }
+            val results = radioRepo.searchOnlinePodcasts(trimmed)
+            _ui.update { it.copy(podcastSearchResults = results, isSearchingPodcasts = false) }
+        }
+    }
+
+    fun toggleSubscribeOnlinePodcast(item: PodcastSearchResult, overrideCategory: RadioCategory?) {
+        val targetKey = radioRepo.canonicalStreamKey(item.feedUrl)
+        // If already in built-in library, let the user know
+        val builtInMatch = _ui.value.builtInRadios.firstOrNull {
+            radioRepo.canonicalStreamKey(it.streamUrl) == targetKey
+        }
+        if (builtInMatch != null) {
+            _ui.update { it.copy(toastMessage = "内置频道已收录（${builtInMatch.category.label}）：${builtInMatch.name}") }
+            return
+        }
+
+        // If already subscribed in customRadios, toggle unsubscribe cleanly
+        val existingCustom = _ui.value.customRadios.firstOrNull {
+            radioRepo.canonicalStreamKey(it.streamUrl) == targetKey
+        }
+        if (existingCustom != null) {
+            val updated = _ui.value.customRadios.filterNot { it.id == existingCustom.id }
+            _ui.update {
+                it.copy(
+                    customRadios = updated,
+                    toastMessage = "已取消订阅：${existingCustom.name}"
+                )
+            }
+            persist { copy(customRadios = updated) }
+            return
+        }
+
+        val cat = overrideCategory ?: item.suggestedCategory
+        val subtitle = listOf(item.artist, item.genre)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+            .ifBlank { "在线订阅播客" }
+        val station = RadioStation(
+            id = "pod_${item.id}_${UUID.randomUUID().toString().take(4)}",
+            name = item.name,
+            subtitle = subtitle,
+            category = cat,
+            streamUrl = item.feedUrl,
+            isRssPodcast = true,
+            coverUrl = item.coverUrl,
+            isCustom = true,
+            regionLabel = "全国"
+        )
+        val updated = listOf(station) + _ui.value.customRadios
+        _ui.update {
+            it.copy(
+                customRadios = updated,
+                toastMessage = "已订阅并加入「${cat.label}」：${station.name}"
+            )
+        }
+        persist { copy(customRadios = updated) }
+
+        // Background-enrich latest episode title & timestamp right away
+        viewModelScope.launch {
+            val enriched = radioRepo.enrichPodcastLatestMeta(listOf(station)).firstOrNull() ?: return@launch
+            _ui.update { cur ->
+                cur.copy(customRadios = cur.customRadios.map { if (it.id == station.id) enriched else it })
+            }
+        }
+    }
+
+    fun previewOnlinePodcast(item: PodcastSearchResult) {
+        val tempStation = RadioStation(
+            id = "preview_${item.id}",
+            name = item.name,
+            subtitle = listOf(item.artist, item.genre).filter { it.isNotBlank() }.joinToString(" · "),
+            category = item.suggestedCategory,
+            streamUrl = item.feedUrl,
+            isRssPodcast = true,
+            coverUrl = item.coverUrl
+        )
+        openPodcastEpisodes(tempStation)
     }
 
     // ==================== Plugin Engine + Live LX Catalog ====================

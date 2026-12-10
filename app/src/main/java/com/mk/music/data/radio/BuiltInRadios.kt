@@ -249,7 +249,7 @@ object BuiltInRadios {
             name = "声动早咖啡",
             subtitle = "每日中文商业与最新科技资讯早报",
             category = RadioCategory.NEWS,
-            streamUrl = "https://feeds.fireside.fm/sheng-espresso/rss",
+            streamUrl = "https://www.ximalaya.com/album/51076156.xml",
             isRssPodcast = true,
             regionLabel = "全国",
             accentHexStart = 0xFF3D281D,
@@ -511,6 +511,17 @@ object BuiltInRadios {
             regionLabel = "全国",
             accentHexStart = 0xFF1E2D3D,
             accentHexEnd = 0xFF486A8C
+        ),
+        RadioStation(
+            id = "ai_alchemy",
+            name = "AI炼金术",
+            subtitle = "国内热门 AI 应用落地、模型趋势与一线对话",
+            category = RadioCategory.AI_TECH,
+            streamUrl = "https://www.ximalaya.com/album/74194808.xml",
+            isRssPodcast = true,
+            regionLabel = "全国",
+            accentHexStart = 0xFF212B3D,
+            accentHexEnd = 0xFF4E658F
         ),
         RadioStation(
             id = "ai_pythonhunter",
@@ -1325,7 +1336,7 @@ object BuiltInRadios {
             name = "程一电台 · 深夜陪伴",
             subtitle = "温柔治愈系夜话与情感故事陪伴入眠",
             category = RadioCategory.SLEEP,
-            streamUrl = "https://www.ximalaya.com/album/261506.xml",
+            streamUrl = "https://www.ximalaya.com/album/260769.xml",
             isRssPodcast = true,
             regionLabel = "全国",
             accentHexStart = 0xFF2E2233,

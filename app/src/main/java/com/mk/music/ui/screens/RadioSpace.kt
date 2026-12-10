@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -175,6 +176,23 @@ fun RadioSpace(
                                 modifier = Modifier.size(16.dp)
                             )
                         }
+                    }
+                }
+                item(key = "search_podcasts_online") {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(colors.chipInactive)
+                            .bouncyClickable(onClick = onOpenCustomRadioImport),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "搜全网播客订阅",
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
                 item(key = "add_custom_radio") {
