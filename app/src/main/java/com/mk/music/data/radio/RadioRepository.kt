@@ -272,6 +272,7 @@ class RadioRepository(
                         accentHexStart = colors.first,
                         accentHexEnd = colors.second,
                         regionLabel = state.ifBlank { "国内" },
+                        subCategory = "在线扩展",
                         latestDateText = checkDateStr.ifBlank { currentLiveDateTimeLabel() },
                         latestTimestampMs = if (checkTs > 0L) checkTs else System.currentTimeMillis()
                     )

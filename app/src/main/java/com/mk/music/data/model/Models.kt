@@ -39,14 +39,14 @@ data class LyricLine(
 
 @Serializable
 enum class RadioCategory(val label: String) {
-    DOMESTIC_FM("国内FM"),
+    DOMESTIC_FM("交通综合"),
     FAVORITES("收藏"),
-    NEWS("新闻资讯"),
-    AI_TECH("AI科技"),
-    CN_MUSIC("华语音乐"),
+    CN_MUSIC("音乐电台"),
+    NEWS("新闻财经"),
     CULTURE("人文故事"),
     COMEDY("相声闲聊"),
-    SLEEP("助眠解压"),
+    SLEEP("助眠轻音"),
+    AI_TECH("AI科技"),
     GLOBAL("国际精选")
 }
 
@@ -63,6 +63,7 @@ data class RadioStation(
     val accentHexEnd: Long = 0xFF4C6A88,
     val isCustom: Boolean = false,
     val regionLabel: String = "国内",
+    val subCategory: String = "",
     val latestEpisodeTitle: String? = null,
     val latestDateText: String? = null,
     val latestTimestampMs: Long = 0L

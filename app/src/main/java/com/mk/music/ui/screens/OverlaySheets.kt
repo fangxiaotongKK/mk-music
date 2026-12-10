@@ -1881,7 +1881,7 @@ private fun RadioImportSheetBody(
         Text("添加电台或 RSS 播客源", color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
 
         FrostedInputBox(value = name, placeholder = "名称（例如：深夜电台 / 科技新闻）", onValueChange = { name = it })
-        FrostedInputBox(value = url, placeholder = "直播流地址（.mp3 / .m3u8）或 RSS 订阅链接", onValueChange = { url = it })
+        FrostedInputBox(value = url, placeholder = "直播流 / 播客 RSS / 喜马拉雅专辑 / 自建 RSSHub 链接", onValueChange = { url = it })
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(false to "直播流", true to "RSS 播客").forEach { (flag, label) ->

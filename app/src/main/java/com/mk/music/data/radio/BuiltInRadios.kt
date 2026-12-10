@@ -1416,4 +1416,68 @@ object BuiltInRadios {
             accentHexEnd = 0xFF4F755F
         )
     )
+
+    /**
+     * Ordered secondary sub-categories for each primary [RadioCategory].
+     * Every station maps deterministically to exactly ONE sub-category inside its unique
+     * primary category — guaranteeing zero duplicates across both primary and secondary views.
+     */
+    fun subCategoriesFor(category: RadioCategory): List<String> = when (category) {
+        RadioCategory.DOMESTIC_FM -> listOf("全国·卫视", "京津华北", "华东江浙", "粤港澳", "川渝西南", "华中东北", "在线扩展")
+        RadioCategory.CN_MUSIC -> listOf("全国热歌", "京沪都市", "粤语港乐", "华东江浙", "各地音乐", "怀旧民谣")
+        RadioCategory.NEWS -> listOf("新闻直播", "财经股市", "商业播客")
+        RadioCategory.CULTURE -> listOf("故事评书", "文艺戏曲", "人文播客")
+        RadioCategory.COMEDY -> listOf("相声广播", "喜剧播客")
+        RadioCategory.SLEEP -> listOf("纯音助眠", "古典音乐", "深夜夜话")
+        RadioCategory.AI_TECH -> listOf("中文科技", "海外前沿")
+        RadioCategory.GLOBAL -> listOf("国际新闻", "无广告音乐")
+        RadioCategory.FAVORITES -> listOf("直播电台", "播客节目")
+    }
+
+    fun resolveSubCategory(station: RadioStation, currentView: RadioCategory = station.category): String {
+        if (currentView == RadioCategory.FAVORITES) {
+            return if (station.isRssPodcast) "播客节目" else "直播电台"
+        }
+        if (station.subCategory.isNotBlank()) return station.subCategory
+        val r = station.regionLabel
+        val n = station.name
+        return when (station.category) {
+            RadioCategory.DOMESTIC_FM -> when {
+                station.id.startsWith("cn_rb_") -> "在线扩展"
+                r == "全国" || n.contains("CCTV") || n.contains("卫视") || n.contains("CRI") -> "全国·卫视"
+                r in setOf("北京", "天津", "河北", "山西") -> "京津华北"
+                r in setOf("上海", "江苏", "浙江", "杭州", "南京", "安徽", "福建", "厦门", "山东", "青岛", "江西") -> "华东江浙"
+                r in setOf("广东", "广州", "深圳", "广西", "海南", "香港", "港澳", "大湾区") -> "粤港澳"
+                r in setOf("四川", "成都", "重庆", "云南", "贵州") -> "川渝西南"
+                else -> "华中东北"
+            }
+            RadioCategory.CN_MUSIC -> when {
+                n.contains("怀旧") || n.contains("80后") || n.contains("民谣") || n.contains("经典") && !n.contains("上海") && !n.contains("AsiaFM") -> "怀旧民谣"
+                r in setOf("广东", "广州", "深圳", "香港", "港澳") || n.contains("粤语") || n.contains("两广") -> "粤语港乐"
+                r in setOf("北京", "上海") -> "京沪都市"
+                r in setOf("浙江", "江苏", "南京", "安徽", "福建", "厦门", "青岛", "山东") -> "华东江浙"
+                r == "全国" -> "全国热歌"
+                else -> "各地音乐"
+            }
+            RadioCategory.NEWS -> when {
+                station.isRssPodcast -> "商业播客"
+                n.contains("经济") || n.contains("财经") || n.contains("股市") -> "财经股市"
+                else -> "新闻直播"
+            }
+            RadioCategory.CULTURE -> when {
+                station.isRssPodcast -> "人文播客"
+                n.contains("文艺") || n.contains("戏曲") || n.contains("电视剧") -> "文艺戏曲"
+                else -> "故事评书"
+            }
+            RadioCategory.COMEDY -> if (station.isRssPodcast) "喜剧播客" else "相声广播"
+            RadioCategory.SLEEP -> when {
+                station.isRssPodcast -> "深夜夜话"
+                n.contains("古典") || n.contains("经典音乐") -> "古典音乐"
+                else -> "纯音助眠"
+            }
+            RadioCategory.AI_TECH -> if (r == "国际") "海外前沿" else "中文科技"
+            RadioCategory.GLOBAL -> if (n.contains("BBC") || n.contains("NPR")) "国际新闻" else "无广告音乐"
+            RadioCategory.FAVORITES -> if (station.isRssPodcast) "播客节目" else "直播电台"
+        }
+    }
 }

@@ -540,13 +540,26 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addCustomRadio(name: String, url: String, category: RadioCategory, isRss: Boolean) {
         if (name.isBlank() || url.isBlank()) return
+        val rawUrl = url.trim()
+        // Auto-convert Ximalaya album page URLs (`.../album/12345`) to official RSS `.xml`
+        val ximalayaAlbumRegex = Regex("^https?://(?:www\\.|m\\.)?ximalaya\\.com/album/(\\d+)/?(?:\\?.*)?$", RegexOption.IGNORE_CASE)
+        val ximalayaMatch = ximalayaAlbumRegex.find(rawUrl)
+        val finalUrl = if (ximalayaMatch != null) {
+            "https://www.ximalaya.com/album/${ximalayaMatch.groupValues[1]}.xml"
+        } else {
+            rawUrl
+        }
+        val finalIsRss = isRss || ximalayaMatch != null ||
+            finalUrl.endsWith(".xml", ignoreCase = true) ||
+            finalUrl.endsWith("/rss", ignoreCase = true) ||
+            finalUrl.endsWith("/feed", ignoreCase = true)
         val station = RadioStation(
             id = "custom_${UUID.randomUUID().toString().take(8)}",
             name = name.trim(),
-            subtitle = if (isRss) "自定义 RSS 播客源" else "自定义直播电台",
+            subtitle = if (finalIsRss) "自定义 RSS 播客源" else "自定义直播电台",
             category = category,
-            streamUrl = url.trim(),
-            isRssPodcast = isRss,
+            streamUrl = finalUrl,
+            isRssPodcast = finalIsRss,
             isCustom = true
         )
         val updated = listOf(station) + _ui.value.customRadios
