@@ -23,3 +23,9 @@ keystore/
 keystore.properties
 *.jks
 *.keystore
+
+# Desktop Electron build artifacts
+desktop/node_modules/
+desktop/dist/
+desktop/dist-electron/
+desktop/release/

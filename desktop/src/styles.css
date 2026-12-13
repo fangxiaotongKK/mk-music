@@ -1,0 +1,473 @@
+:root {
+  --bg: #E4E7EC;
+  --text-primary: #14161A;
+  --text-muted: rgba(20, 22, 26, 0.56);
+  --text-soft: rgba(20, 22, 26, 0.36);
+  --glass-surface: rgba(255, 255, 255, 0.54);
+  --glass-hover: rgba(255, 255, 255, 0.72);
+  --glass-elevated: rgba(255, 255, 255, 0.78);
+  --glass-dock: rgba(246, 248, 252, 0.76);
+  --sheet-surface: rgba(238, 241, 246, 0.86);
+  --seg-track: rgba(20, 22, 26, 0.075);
+  --seg-active: rgba(255, 255, 255, 0.88);
+  --chip-inactive: rgba(255, 255, 255, 0.50);
+  --chip-active-bg: #14161A;
+  --chip-active-fg: #F8F9FB;
+  --play-bg: #14161A;
+  --play-fg: #F8F9FB;
+  --heart: #EB576C;
+  --live: #2DB87B;
+  --accent-track: rgba(20, 22, 26, 0.14);
+  --hairline: rgba(20, 22, 26, 0.06);
+  --popover-border: rgba(255, 255, 255, 0.65);
+  --drawer-dim: rgba(12, 16, 24, 0.07);
+  --shadow-soft: 0 12px 36px rgba(16, 20, 30, 0.08);
+}
+
+html[data-theme='dark'] {
+  --bg: #0C0D10;
+  --text-primary: #F2F4F8;
+  --text-muted: rgba(242, 244, 248, 0.56);
+  --text-soft: rgba(242, 244, 248, 0.34);
+  --glass-surface: rgba(255, 255, 255, 0.075);
+  --glass-hover: rgba(255, 255, 255, 0.125);
+  --glass-elevated: rgba(255, 255, 255, 0.14);
+  --glass-dock: rgba(18, 21, 28, 0.80);
+  --sheet-surface: rgba(20, 23, 30, 0.88);
+  --seg-track: rgba(255, 255, 255, 0.08);
+  --seg-active: rgba(255, 255, 255, 0.17);
+  --chip-inactive: rgba(255, 255, 255, 0.085);
+  --chip-active-bg: #F2F4F8;
+  --chip-active-fg: #0C0D10;
+  --play-bg: #F2F4F8;
+  --play-fg: #0C0D10;
+  --heart: #EB576C;
+  --live: #3AD48D;
+  --accent-track: rgba(255, 255, 255, 0.16);
+  --hairline: rgba(255, 255, 255, 0.07);
+  --popover-border: rgba(255, 255, 255, 0.10);
+  --drawer-dim: rgba(0, 0, 0, 0.22);
+  --shadow-soft: 0 16px 44px rgba(0, 0, 0, 0.36);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+}
+
+input, textarea {
+  user-select: text;
+}
+
+html, body, #root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  /* Use `Microsoft YaHei` (smooth DirectWrite AA) instead of `Microsoft YaHei UI` (legacy GDI jagged hinting!) */
+  font-family: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-weight: 400;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: geometricPrecision;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text-primary);
+  transition: background 280ms ease, color 220ms ease;
+}
+
+body.lyrics-window-body {
+  background: transparent !important;
+}
+
+/* Custom ultra-minimal scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--text-soft);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+/* Ultra-delicate inset scrollbar inside rounded frosted popovers */
+.popover-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.popover-scroll::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 4px 0;
+}
+.popover-scroll::-webkit-scrollbar-thumb {
+  background: rgba(120, 128, 145, 0.28);
+  border-radius: 999px;
+}
+.popover-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 128, 145, 0.48);
+}
+
+/* Sleek inline mini-player volume slider */
+.vol-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--accent-track);
+  outline: none;
+  cursor: pointer;
+}
+.vol-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--text-primary);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.vol-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.22);
+}
+
+.drag-region {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+.frosted {
+  background: var(--glass-surface);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+}
+
+.frosted-dock {
+  background: var(--glass-dock);
+  backdrop-filter: blur(32px) saturate(165%);
+  -webkit-backdrop-filter: blur(32px) saturate(165%);
+  border-top: 1px solid var(--hairline);
+}
+
+.frosted-sheet {
+  background: var(--sheet-surface);
+  backdrop-filter: blur(34px) saturate(165%);
+  -webkit-backdrop-filter: blur(34px) saturate(165%);
+  box-shadow: var(--shadow-soft);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), background 200ms ease, color 200ms ease, opacity 200ms ease;
+}
+.icon-btn:hover {
+  background: var(--glass-hover);
+}
+.icon-btn:active {
+  transform: scale(0.90);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--chip-inactive);
+  color: var(--text-muted);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), background 220ms ease, color 220ms ease;
+}
+.chip:hover {
+  background: var(--glass-hover);
+  color: var(--text-primary);
+}
+.chip:active {
+  transform: scale(0.95);
+}
+.chip.active {
+  background: var(--chip-active-bg);
+  color: var(--chip-active-fg);
+}
+
+.sub-chip {
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  border-radius: 10px;
+  padding: 4.5px 11px;
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+  background: transparent;
+  color: var(--text-soft);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), background 200ms ease, color 200ms ease;
+}
+.sub-chip:hover {
+  color: var(--text-primary);
+}
+.sub-chip:active {
+  transform: scale(0.96);
+}
+.sub-chip.active {
+  background: var(--seg-track);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.menu-item {
+  border: none;
+  border-radius: 12px;
+  padding: 8px 12px;
+  text-align: left;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition:
+    background 180ms ease,
+    color 180ms ease,
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.menu-item:hover {
+  background: var(--glass-hover);
+  transform: translateX(2px);
+}
+.menu-item:active {
+  transform: scale(0.975);
+}
+.menu-item.active {
+  background: var(--seg-active);
+  font-weight: 500;
+}
+
+.card-interactive {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), background 220ms ease, box-shadow 240ms ease;
+  cursor: pointer;
+}
+.frosted.card-interactive:hover {
+  background: var(--glass-hover);
+  transform: translateY(-1.5px);
+}
+.card-interactive:active {
+  transform: scale(0.985);
+}
+
+.chart-card {
+  cursor: pointer;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), filter 240ms ease, box-shadow 260ms ease;
+}
+.chart-card:hover {
+  transform: translateY(-3px);
+  filter: brightness(1.07);
+  box-shadow: 0 16px 34px rgba(12, 16, 26, 0.20);
+}
+.chart-card:active {
+  transform: scale(0.98);
+}
+
+.hero-banner-card {
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 300ms ease;
+}
+.hero-banner-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 18px 38px rgba(10, 14, 24, 0.22) !important;
+}
+.hero-banner-card .hero-banner-img {
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.hero-banner-card:hover .hero-banner-img {
+  transform: scale(1.045);
+}
+
+.playlist-tile {
+  cursor: pointer;
+}
+.playlist-tile .playlist-cover-wrap {
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 280ms ease;
+  box-shadow: 0 6px 18px rgba(12, 16, 24, 0.10);
+}
+.playlist-tile:hover .playlist-cover-wrap {
+  transform: translateY(-4px);
+  box-shadow: 0 16px 30px rgba(12, 16, 24, 0.18);
+}
+.playlist-tile:active .playlist-cover-wrap {
+  transform: scale(0.975);
+}
+.playlist-tile .playlist-hover-play {
+  opacity: 0;
+  transform: translateY(6px) scale(0.90);
+  transition: opacity 220ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.playlist-tile:hover .playlist-hover-play {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.charts-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 920px) {
+  .charts-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.line-clamp-1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes pulseLive {
+  0%, 100% { opacity: 0.45; transform: scale(0.92); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+.live-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 999px;
+  background: var(--live);
+  display: inline-block;
+  flex-shrink: 0;
+}
+.live-dot.pulsing {
+  animation: pulseLive 1.4s ease-in-out infinite;
+}
+
+@keyframes spinSlow {
+  to { transform: rotate(360deg); }
+}
+.spin {
+  animation: spinSlow 0.9s linear infinite;
+}
+
+/* ==================== SILKY INTERRUPTIBLE TRANSITIONS ==================== */
+
+/* Right Frosted Drawers (Search, Queue, Tracklist, Settings) — Enter & Exit! */
+.drawer-backdrop {
+  background: rgba(8, 10, 14, 0);
+  transition: background 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: background;
+}
+.drawer-backdrop.open {
+  background: var(--drawer-dim);
+}
+
+.drawer-panel {
+  transform: translate3d(56px, 0, 0) scale(0.985);
+  opacity: 0;
+  transition:
+    transform 300ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 240ms ease;
+  will-change: transform, opacity;
+}
+.drawer-panel.open {
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
+  transition:
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 260ms ease;
+}
+
+/* Fullscreen Immersive NowPlaying Overlay — Cushioned Slide Up & Slide Down! */
+.nowplaying-overlay {
+  transform: translate3d(0, 100%, 0);
+  opacity: 0;
+  transition:
+    transform 400ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 320ms ease;
+  will-change: transform, opacity;
+}
+.nowplaying-overlay.open {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  transition:
+    transform 440ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 300ms ease;
+}
+.nowplaying-inner {
+  transform: translate3d(0, 18px, 0) scale(0.975);
+  opacity: 0;
+  transition:
+    transform 360ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 240ms ease;
+  will-change: transform, opacity;
+}
+.nowplaying-overlay.open .nowplaying-inner {
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
+  transition:
+    transform 460ms cubic-bezier(0.22, 1, 0.36, 1) 40ms,
+    opacity 340ms ease 40ms;
+}
+
+/* Popover Dropdowns (Source Picker & Volume) — Smooth Scale + Fade Enter & Exit */
+.popover-menu {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0) scale(0.96);
+  pointer-events: none;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease;
+  will-change: transform, opacity;
+}
+.popover-menu.open {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  pointer-events: auto;
+}
+.popover-menu-up {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0) scale(0.96);
+  pointer-events: none;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease;
+  will-change: transform, opacity;
+}
+.popover-menu-up.open {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  pointer-events: auto;
+}
+
+/* Smooth Tab Content Reveal */
+@keyframes tabFadeIn {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.tab-pane-enter {
+  animation: tabFadeIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.hide-scrollbar {
+  scrollbar-width: none;
+}

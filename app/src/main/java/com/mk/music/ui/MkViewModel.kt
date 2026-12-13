@@ -5,6 +5,9 @@ import android.net.Uri
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.mk.music.data.cloud.CloudAccountInfo
+import com.mk.music.data.cloud.CloudSyncClient
+import com.mk.music.data.cloud.CloudSyncStats
 import com.mk.music.data.local.LocalMusicScanner
 import com.mk.music.data.local.MkStorage
 import com.mk.music.data.model.AppSettings
@@ -72,6 +75,12 @@ sealed interface ActiveSheet {
     data class UserPlaylistDetail(val playlistId: String) : ActiveSheet
 }
 
+data class CloudSyncChoicePrompt(
+    val displayName: String,
+    val localStats: CloudSyncStats,
+    val cloudStats: CloudSyncStats
+)
+
 data class MkUiState(
     val settings: AppSettings = AppSettings(),
     val localTracks: List<Track> = emptyList(),
@@ -114,12 +123,18 @@ data class MkUiState(
     val updateDownloadProgress: Int? = null,
     val downloadedUpdateApkPath: String? = null,
     val batchPluginStatus: String? = null,
+    val cloudAccount: CloudAccountInfo? = null,
+    val isCloudSyncing: Boolean = false,
+    val isCloudAuthBusy: Boolean = false,
+    val cloudAuthError: String? = null,
+    val pendingCloudSyncChoice: CloudSyncChoicePrompt? = null,
     val toastMessage: String? = null
 )
 
 class MkViewModel(application: Application) : AndroidViewModel(application) {
 
     private val storage = MkStorage(application)
+    private val cloudSync = CloudSyncClient(application)
     private val radioRepo = RadioRepository()
     private val pluginEngine = JsPluginEngine()
     private val lxCatalog = LxCatalogClient()
@@ -133,6 +148,9 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var isStoreLoaded = false
     private var sessionSaveJob: Job? = null
     private var autoBackupJob: Job? = null
+    private var cloudPushJob: Job? = null
+    private var cloudPullLoopJob: Job? = null
+    @Volatile private var isInForeground = true
     private var importPluginsJob: Job? = null
     private var updateDownloadJob: Job? = null
     private var searchJob: Job? = null
@@ -192,8 +210,14 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
                     plugins = storeCache.plugins,
                     customRadios = storeCache.customRadios,
                     activeOnlinePluginId = activePluginId,
-                    cacheSizeMb = storage.getAudioCacheSizeMb()
+                    cacheSizeMb = storage.getAudioCacheSizeMb(),
+                    cloudAccount = cloudSync.getAccount()
                 )
+            }
+            // Silently pull latest cloud data on launch + start foreground lightweight auto-pull loop
+            if (cloudSync.getAccount() != null) {
+                launch { performCloudSync(mode = "auto", showFeedback = false) }
+                startCloudForegroundPullLoop()
             }
             // Restore last play queue, track, playMode & progress seamlessly on launch!
             if (storeCache.lastPlayback.queue.isNotEmpty()) {
@@ -1562,7 +1586,28 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onAppForegroundChanged(inForeground: Boolean) {
+        isInForeground = inForeground
         playerController.setAppForeground(inForeground)
+        if (inForeground && cloudSync.getAccount() != null) {
+            viewModelScope.launch { performCloudSync(mode = "pull", showFeedback = false) }
+            startCloudForegroundPullLoop()
+        } else if (!inForeground) {
+            cloudPullLoopJob?.cancel()
+            cloudPullLoopJob = null
+        }
+    }
+
+    private fun startCloudForegroundPullLoop() {
+        cloudPullLoopJob?.cancel()
+        cloudPullLoopJob = viewModelScope.launch {
+            while (isInForeground && cloudSync.getAccount() != null) {
+                delay(12_000L)
+                val acc = cloudSync.getAccount()
+                if (isInForeground && acc != null && acc.lastSyncedAtMs > 0L && _ui.value.pendingCloudSyncChoice == null && !_ui.value.isCloudSyncing) {
+                    performCloudSync(mode = "pull", showFeedback = false)
+                }
+            }
+        }
     }
 
     fun savePlaybackSessionNow() {
@@ -1577,6 +1622,149 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
         storeCache = storeCache.transform()
         viewModelScope.launch { storage.save(storeCache) }
         scheduleAutoBackup()
+        scheduleCloudPush()
+    }
+
+    private fun scheduleCloudPush() {
+        if (cloudSync.getAccount() == null) return
+        cloudPushJob?.cancel()
+        cloudPushJob = viewModelScope.launch {
+            delay(2_200L)
+            performCloudSync(mode = "push", showFeedback = false)
+        }
+    }
+
+    fun clearCloudAuthError() {
+        _ui.update { it.copy(cloudAuthError = null) }
+    }
+
+    fun cloudSignIn(account: String, password: String) {
+        if (_ui.value.isCloudAuthBusy) return
+        viewModelScope.launch {
+            _ui.update { it.copy(isCloudAuthBusy = true, cloudAuthError = null) }
+            val res = cloudSync.signIn(account, password)
+            if (!res.ok || res.account == null) {
+                _ui.update { it.copy(isCloudAuthBusy = false, cloudAuthError = res.error ?: "登录失败") }
+                return@launch
+            }
+            _ui.update { it.copy(isCloudAuthBusy = false, cloudAccount = res.account, cloudAuthError = null) }
+            val inspect = cloudSync.inspectConflict(storeCache)
+            if (inspect.ok && inspect.hasCloudData && inspect.hasLocalData) {
+                // Both local and cloud have data -> ask user whether to merge or overwrite local with cloud!
+                _ui.update {
+                    it.copy(
+                        pendingCloudSyncChoice = CloudSyncChoicePrompt(
+                            displayName = res.account.displayName,
+                            localStats = inspect.localStats,
+                            cloudStats = inspect.cloudStats
+                        )
+                    )
+                }
+                return@launch
+            }
+            val syncMode = if (inspect.ok && inspect.hasCloudData) "overwrite" else "push"
+            performCloudSync(mode = syncMode, showFeedback = true, greeting = "欢迎回来，${res.account.displayName}")
+            startCloudForegroundPullLoop()
+        }
+    }
+
+    fun resolveCloudSyncChoice(mergeWithLocal: Boolean) {
+        val prompt = _ui.value.pendingCloudSyncChoice ?: return
+        _ui.update { it.copy(pendingCloudSyncChoice = null) }
+        viewModelScope.launch {
+            val mode = if (mergeWithLocal) "merge" else "overwrite"
+            val msg = if (mergeWithLocal) {
+                "已将本地与云端合并去重（${prompt.displayName}）"
+            } else {
+                "已以云端数据覆盖本地（${prompt.displayName}）"
+            }
+            performCloudSync(mode = mode, showFeedback = true, greeting = msg)
+            startCloudForegroundPullLoop()
+        }
+    }
+
+    fun cloudSignUp(account: String, password: String) {
+        if (_ui.value.isCloudAuthBusy) return
+        viewModelScope.launch {
+            _ui.update { it.copy(isCloudAuthBusy = true, cloudAuthError = null) }
+            val res = cloudSync.signUp(account, password)
+            if (!res.ok || res.account == null) {
+                _ui.update { it.copy(isCloudAuthBusy = false, cloudAuthError = res.error ?: "注册失败") }
+                return@launch
+            }
+            _ui.update { it.copy(isCloudAuthBusy = false, cloudAccount = res.account, cloudAuthError = null) }
+            performCloudSync(mode = "push", showFeedback = true, greeting = "注册成功，${res.account.displayName}")
+            startCloudForegroundPullLoop()
+        }
+    }
+
+    fun cloudSignOut() {
+        cloudPushJob?.cancel()
+        cloudPullLoopJob?.cancel()
+        cloudSync.signOut()
+        _ui.update { it.copy(cloudAccount = null, isCloudSyncing = false, cloudAuthError = null, toastMessage = "已退出云账号") }
+    }
+
+    fun cloudSyncNow() {
+        if (_ui.value.isCloudSyncing) return
+        viewModelScope.launch {
+            performCloudSync(mode = "auto", showFeedback = true)
+        }
+    }
+
+    private suspend fun performCloudSync(mode: String, showFeedback: Boolean, greeting: String? = null) {
+        if (mode != "pull") _ui.update { it.copy(isCloudSyncing = true) }
+        val res = cloudSync.syncStore(storeCache, mode, ::dedupePlugins)
+        if (res.action == "noop") {
+            if (mode != "pull") _ui.update { it.copy(isCloudSyncing = false) }
+            return
+        }
+        if (!res.ok) {
+            _ui.update {
+                it.copy(
+                    isCloudSyncing = false,
+                    cloudAccount = res.account ?: it.cloudAccount,
+                    toastMessage = if (showFeedback) (res.error ?: "云同步失败") else it.toastMessage
+                )
+            }
+            return
+        }
+        val nextStore = res.store
+        if (nextStore != null && (res.action == "pulled" || res.action == "merged")) {
+            storeCache = nextStore
+            storage.save(storeCache)
+            val activeId = storeCache.settings.activeOnlinePluginId
+                ?: storeCache.plugins.firstOrNull { it.enabled }?.id
+            _ui.update {
+                it.copy(
+                    settings = storeCache.settings,
+                    favoriteIds = storeCache.favoriteIds.toSet(),
+                    favoriteRadioIds = storeCache.favoriteRadioIds.toSet(),
+                    playlists = storeCache.playlists,
+                    plugins = storeCache.plugins,
+                    customRadios = storeCache.customRadios,
+                    activeOnlinePluginId = activeId,
+                    cloudAccount = res.account,
+                    isCloudSyncing = false,
+                    toastMessage = if (showFeedback) {
+                        if (greeting != null) "$greeting（已同步云端数据）" else "已同步云端最新数据"
+                    } else it.toastMessage
+                )
+            }
+            if (activeId != null && _ui.value.onlineCharts.isEmpty()) {
+                refreshOnlineFromActivePlugin()
+            }
+        } else {
+            _ui.update {
+                it.copy(
+                    cloudAccount = res.account,
+                    isCloudSyncing = false,
+                    toastMessage = if (showFeedback) {
+                        if (greeting != null) "$greeting（已同步至云端）" else "已同步至云端"
+                    } else it.toastMessage
+                )
+            }
+        }
     }
 
     override fun onCleared() {

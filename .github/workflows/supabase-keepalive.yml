@@ -1,0 +1,20 @@
+name: Supabase Cloud Sync Keep-Alive
+
+on:
+  schedule:
+    # Runs automatically every 3 days on GitHub's free cloud runners so Supabase never sleeps
+    - cron: '0 4 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase Auth & REST health
+        run: |
+          curl -fsS "https://xixmetnnxdayxbfyncyk.supabase.co/auth/v1/health" \
+            -H "apikey: sb_publishable_dY2eLdX38Q57Snyx9tFZ8A_fOIH8_8-"
+          echo ""
+          curl -fsS "https://xixmetnnxdayxbfyncyk.supabase.co/rest/v1/user_sync_data?select=updated_at&limit=1" \
+            -H "apikey: sb_publishable_dY2eLdX38Q57Snyx9tFZ8A_fOIH8_8-"
+          echo ""

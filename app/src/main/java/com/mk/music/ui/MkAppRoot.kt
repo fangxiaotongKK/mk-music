@@ -11,8 +11,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -363,6 +366,104 @@ fun MkAppRoot(
             )
         }
 
+        // ==================== CLOUD LOGIN SYNC CHOICE MODAL ====================
+        ui.pendingCloudSyncChoice?.let { choice ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.36f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .padding(horizontal = 28.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                BorderlessFrostedBox(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(26.dp),
+                    containerColor = colors.sheetSurface,
+                    elevation = 18.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 22.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "同步方式选择",
+                            color = colors.textPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "检测到本地与云端账号（${choice.displayName}）均有数据，是否将本地收藏、歌单和音源与云端合并去重？",
+                            color = colors.textMuted,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp
+                        )
+                        BorderlessFrostedBox(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            elevation = 0.dp
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "本地：${choice.localStats.favs} 首收藏 · ${choice.localStats.playlists} 个歌单 · ${choice.localStats.plugins} 个音源",
+                                    color = colors.textMuted,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    text = "云端：${choice.cloudStats.favs} 首收藏 · ${choice.cloudStats.playlists} 个歌单 · ${choice.cloudStats.plugins} 个音源",
+                                    color = colors.textMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(CircleShape)
+                                .background(colors.playButtonBg)
+                                .bouncyClickable { viewModel.resolveCloudSyncChoice(mergeWithLocal = true) }
+                                .padding(vertical = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "合并去重并更新云端",
+                                color = colors.playButtonFg,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(CircleShape)
+                                .background(colors.chipInactive)
+                                .bouncyClickable { viewModel.resolveCloudSyncChoice(mergeWithLocal = false) }
+                                .padding(vertical = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "仅以云端为准（覆盖本地）",
+                                color = colors.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Quiet Floating Toast Pill
         AnimatedVisibility(
             visible = activeToast != null,
@@ -525,6 +626,11 @@ private fun OverlaySheetHost(
         onClearCache = viewModel::clearCache,
         onExportBackup = onExportBackup,
         onImportBackup = onImportBackup,
+        onCloudSignIn = viewModel::cloudSignIn,
+        onCloudSignUp = viewModel::cloudSignUp,
+        onCloudSignOut = viewModel::cloudSignOut,
+        onCloudSyncNow = viewModel::cloudSyncNow,
+        onClearCloudAuthError = viewModel::clearCloudAuthError,
         onCheckUpdates = viewModel::checkForUpdates,
         onDownloadUpdate = viewModel::startUpdateDownload,
         onOpenUpdateUrl = onOpenUrl

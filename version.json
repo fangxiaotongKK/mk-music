@@ -1,5 +1,5 @@
 {
-  "version": "1.0.6",
-  "download_url": "https://gh-proxy.org/https://github.com/fangxiaotongKK/mk-music/releases/download/v1.0.6/MKMusic-v1.0.6-release.apk",
-  "notes": "1. 彻底修复喜马拉雅/声湃系播客（声动早咖啡、黑水公园、硬核说、大内密谈、日谈公园、天才捕手FM 等）点击播放转圈无法播放的 403 问题\n2. 顶部「在线」更名为「音乐」，迷你播放器旁放大镜按页面智能区分（音乐/曲库搜音乐，电台页搜站内FM与全网播客），移除电台顶栏隐蔽搜索按钮\n3. 优化小宇宙受限源清晰标注，播客详情弹窗支持一键取消订阅"
+  "version": "1.0.7",
+  "download_url": "https://gh-proxy.org/https://github.com/fangxiaotongKK/mk-music/releases/download/v1.0.7/MKMusic-v1.0.7-release.apk",
+  "notes": "1. 全新独立云账号登录/注册体系（支持用户名或邮箱，免验证秒登），手机端与 Windows 桌面端自动无感实时云同步红心收藏、自建歌单、音源插件与订阅电台/播客\n2. 登录后智能检测本地与云端数据冲突，支持自由选择「合并去重并更新云端」或「仅以云端为准覆盖本地」\n3. 优化更新检测隔离，避免桌面端版本干扰手机端检查更新"
 }

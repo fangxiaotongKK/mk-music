@@ -61,8 +61,11 @@ object AppUpdateChecker {
                     val body = resp.body?.string().orEmpty()
                     if (body.isBlank()) return@runCatching null
                     val json = JSONObject(body)
-                    val remoteTag = json.optString("tag_name")
+                    val rawTag = json.optString("tag_name")
                         .ifBlank { json.optString("version") }
+                    // Ignore desktop-only releases if published to the same GitHub repository
+                    if (rawTag.startsWith("desktop-", ignoreCase = true)) return@runCatching null
+                    val remoteTag = rawTag
                         .removePrefix("v")
                         .ifBlank { return@runCatching null }
                     val notes = json.optString("body").ifBlank { json.optString("notes") }

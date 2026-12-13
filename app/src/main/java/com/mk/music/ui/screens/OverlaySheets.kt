@@ -90,6 +90,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -201,6 +202,11 @@ fun OverlaySheetStackContainer(
     onClearCache: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
+    onCloudSignIn: (String, String) -> Unit,
+    onCloudSignUp: (String, String) -> Unit,
+    onCloudSignOut: () -> Unit,
+    onCloudSyncNow: () -> Unit,
+    onClearCloudAuthError: () -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onOpenUpdateUrl: (String) -> Unit
@@ -286,6 +292,11 @@ fun OverlaySheetStackContainer(
                         onClearCache = onClearCache,
                         onExportBackup = onExportBackup,
                         onImportBackup = onImportBackup,
+                        onCloudSignIn = onCloudSignIn,
+                        onCloudSignUp = onCloudSignUp,
+                        onCloudSignOut = onCloudSignOut,
+                        onCloudSyncNow = onCloudSyncNow,
+                        onClearCloudAuthError = onClearCloudAuthError,
                         onCheckUpdates = onCheckUpdates,
                         onDownloadUpdate = onDownloadUpdate,
                         onOpenUpdateUrl = onOpenUpdateUrl
@@ -562,6 +573,11 @@ private fun SheetContentRouter(
     onClearCache: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
+    onCloudSignIn: (String, String) -> Unit,
+    onCloudSignUp: (String, String) -> Unit,
+    onCloudSignOut: () -> Unit,
+    onCloudSyncNow: () -> Unit,
+    onClearCloudAuthError: () -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onOpenUpdateUrl: (String) -> Unit
@@ -589,6 +605,11 @@ private fun SheetContentRouter(
                     onClearCache = onClearCache,
                     onExportBackup = onExportBackup,
                     onImportBackup = onImportBackup,
+                    onCloudSignIn = onCloudSignIn,
+                    onCloudSignUp = onCloudSignUp,
+                    onCloudSignOut = onCloudSignOut,
+                    onCloudSyncNow = onCloudSyncNow,
+                    onClearCloudAuthError = onClearCloudAuthError,
                     onCheckUpdates = onCheckUpdates,
                     onDownloadUpdate = onDownloadUpdate,
                     onOpenUpdateUrl = onOpenUpdateUrl
@@ -748,6 +769,11 @@ private fun SettingsSheetBody(
     onClearCache: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
+    onCloudSignIn: (String, String) -> Unit,
+    onCloudSignUp: (String, String) -> Unit,
+    onCloudSignOut: () -> Unit,
+    onCloudSyncNow: () -> Unit,
+    onClearCloudAuthError: () -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onOpenUpdateUrl: (String) -> Unit
@@ -900,6 +926,210 @@ private fun SettingsSheetBody(
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Minimalist Cloud Account & Cross-Device Auto-Sync Card
+        item {
+            var authExpanded by remember { mutableStateOf(false) }
+            var isRegister by remember { mutableStateOf(false) }
+            var accountInput by remember { mutableStateOf("") }
+            var passwordInput by remember { mutableStateOf("") }
+            val acc = ui.cloudAccount
+
+            LaunchedEffect(acc) {
+                if (acc != null) {
+                    authExpanded = false
+                    passwordInput = ""
+                }
+            }
+
+            BorderlessFrostedBox(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                elevation = 0.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (acc != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = acc.displayName,
+                                    color = colors.textPrimary,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (ui.isCloudSyncing) "云端同步中..." else "已开启手机/电脑云同步",
+                                    color = colors.liveAccent,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.playButtonBg)
+                                        .bouncyClickable { if (!ui.isCloudSyncing) onCloudSyncNow() }
+                                        .padding(horizontal = 13.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = if (ui.isCloudSyncing) "同步中" else "立即同步",
+                                        color = colors.playButtonFg,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.chipInactive)
+                                        .bouncyClickable(onClick = onCloudSignOut)
+                                        .padding(horizontal = 13.dp, vertical = 6.dp)
+                                ) {
+                                    Text("退出", color = colors.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("云账号同步", color = colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text("登录后与电脑端自动同步歌单和音源", color = colors.textMuted, fontSize = 11.5.sp)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (authExpanded) colors.chipInactive else colors.playButtonBg)
+                                    .bouncyClickable {
+                                        onClearCloudAuthError()
+                                        authExpanded = !authExpanded
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = if (authExpanded) "收起" else "登录 / 注册",
+                                    color = if (authExpanded) colors.textPrimary else colors.playButtonFg,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        if (authExpanded) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(false to "登录", true to "注册新账号").forEach { (reg, label) ->
+                                    val sel = isRegister == reg
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (sel) colors.chipActiveBg else colors.chipInactive)
+                                            .bouncyClickable {
+                                                isRegister = reg
+                                                onClearCloudAuthError()
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (sel) colors.chipActiveFg else colors.textMuted,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(colors.chipInactive)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                if (accountInput.isEmpty()) {
+                                    Text("用户名（字母/数字）或邮箱", color = colors.textSoft, fontSize = 13.sp)
+                                }
+                                BasicTextField(
+                                    value = accountInput,
+                                    onValueChange = { accountInput = it },
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = colors.textPrimary, fontSize = 13.5.sp),
+                                    cursorBrush = SolidColor(colors.textPrimary),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(colors.chipInactive)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                if (passwordInput.isEmpty()) {
+                                    Text("密码（至少 6 位）", color = colors.textSoft, fontSize = 13.sp)
+                                }
+                                BasicTextField(
+                                    value = passwordInput,
+                                    onValueChange = { passwordInput = it },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    textStyle = TextStyle(color = colors.textPrimary, fontSize = 13.5.sp),
+                                    cursorBrush = SolidColor(colors.textPrimary),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            ui.cloudAuthError?.let { err ->
+                                Text(text = err, color = colors.heartAccent, fontSize = 12.sp)
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(CircleShape)
+                                    .background(colors.playButtonBg)
+                                    .bouncyClickable {
+                                        if (!ui.isCloudAuthBusy) {
+                                            if (isRegister) onCloudSignUp(accountInput, passwordInput)
+                                            else onCloudSignIn(accountInput, passwordInput)
+                                        }
+                                    }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = when {
+                                        ui.isCloudAuthBusy -> "请稍候..."
+                                        isRegister -> "注册并登录"
+                                        else -> "登录并同步"
+                                    },
+                                    color = colors.playButtonFg,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
