@@ -366,12 +366,12 @@ body.lyrics-window-body {
   animation: spinSlow 0.9s linear infinite;
 }
 
-/* ==================== SILKY INTERRUPTIBLE TRANSITIONS ==================== */
+/* ==================== SILKY Q-BOUNCE PHYSICAL POP TRANSITIONS ==================== */
 
-/* Right Frosted Drawers (Search, Queue, Tracklist, Settings) — Enter & Exit! */
+/* Right Frosted Drawers — Pure Physical Slide/Pop In & Out (ZERO ghostly opacity fade!) */
 .drawer-backdrop {
   background: rgba(8, 10, 14, 0);
-  transition: background 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background 260ms ease;
   will-change: background;
 }
 .drawer-backdrop.open {
@@ -379,90 +379,87 @@ body.lyrics-window-body {
 }
 
 .drawer-panel {
-  transform: translate3d(56px, 0, 0) scale(0.985);
-  opacity: 0;
-  transition:
-    transform 300ms cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 240ms ease;
-  will-change: transform, opacity;
+  transform: translate3d(calc(100% + 48px), 0, 0);
+  opacity: 1;
+  transition: transform 260ms cubic-bezier(0.42, 0, 0.72, 1);
+  will-change: transform;
 }
 .drawer-panel.open {
-  transform: translate3d(0, 0, 0) scale(1);
+  transform: translate3d(0, 0, 0);
   opacity: 1;
-  transition:
-    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 260ms ease;
+  transition: transform 420ms cubic-bezier(0.22, 1.12, 0.36, 1);
 }
 
-/* Fullscreen Immersive NowPlaying Overlay — Cushioned Slide Up & Slide Down! */
+/* Fullscreen Immersive NowPlaying Overlay — Solid Physical Pop Up & Slide Down (ZERO ghost fade!) */
 .nowplaying-overlay {
   transform: translate3d(0, 100%, 0);
-  opacity: 0;
-  transition:
-    transform 400ms cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 320ms ease;
-  will-change: transform, opacity;
+  opacity: 1;
+  transition: transform 300ms cubic-bezier(0.42, 0, 0.72, 1);
+  will-change: transform;
 }
 .nowplaying-overlay.open {
   transform: translate3d(0, 0, 0);
   opacity: 1;
-  transition:
-    transform 440ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 300ms ease;
+  transition: transform 440ms cubic-bezier(0.22, 1.06, 0.36, 1);
 }
 .nowplaying-inner {
-  transform: translate3d(0, 18px, 0) scale(0.975);
-  opacity: 0;
-  transition:
-    transform 360ms cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 240ms ease;
-  will-change: transform, opacity;
-}
-.nowplaying-overlay.open .nowplaying-inner {
-  transform: translate3d(0, 0, 0) scale(1);
+  transform: translate3d(0, 0, 0);
   opacity: 1;
-  transition:
-    transform 460ms cubic-bezier(0.22, 1, 0.36, 1) 40ms,
-    opacity 340ms ease 40ms;
 }
 
-/* Popover Dropdowns (Source Picker & Volume) — Smooth Scale + Fade Enter & Exit */
+/* Popover Dropdowns (Source Picker & `更多`) — Crisp Physical Q-Bounce Pop (No sluggish fade!) */
 .popover-menu {
+  visibility: hidden;
+  transform-origin: top center;
+  transform: translate3d(0, -12px, 0) scale(0.82);
   opacity: 0;
-  transform: translate3d(0, -6px, 0) scale(0.96);
   pointer-events: none;
   transition:
-    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 200ms ease;
-  will-change: transform, opacity;
+    transform 190ms cubic-bezier(0.45, 0, 0.8, 1),
+    opacity 45ms linear 145ms,
+    visibility 0s linear 190ms;
+  will-change: transform;
 }
 .popover-menu.open {
-  opacity: 1;
+  visibility: visible;
   transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
   pointer-events: auto;
+  transition:
+    transform 340ms cubic-bezier(0.34, 1.48, 0.64, 1),
+    opacity 30ms linear,
+    visibility 0s;
 }
 .popover-menu-up {
+  visibility: hidden;
+  transform-origin: bottom center;
+  transform: translate3d(0, 12px, 0) scale(0.82);
   opacity: 0;
-  transform: translate3d(0, 8px, 0) scale(0.96);
   pointer-events: none;
   transition:
-    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 200ms ease;
-  will-change: transform, opacity;
+    transform 190ms cubic-bezier(0.45, 0, 0.8, 1),
+    opacity 45ms linear 145ms,
+    visibility 0s linear 190ms;
+  will-change: transform;
 }
 .popover-menu-up.open {
-  opacity: 1;
+  visibility: visible;
   transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
   pointer-events: auto;
+  transition:
+    transform 340ms cubic-bezier(0.34, 1.48, 0.64, 1),
+    opacity 30ms linear,
+    visibility 0s;
 }
 
-/* Smooth Tab Content Reveal */
-@keyframes tabFadeIn {
-  from { opacity: 0; transform: translate3d(0, 8px, 0); }
-  to { opacity: 1; transform: translate3d(0, 0, 0); }
+/* Center Modal Q-Bounce Pop (Zero ghost fade!) */
+@keyframes modalBouncePop {
+  from { transform: scale(0.86) translate3d(0, 10px, 0); }
+  to { transform: scale(1) translate3d(0, 0, 0); }
 }
 .tab-pane-enter {
-  animation: tabFadeIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: modalBouncePop 340ms cubic-bezier(0.34, 1.44, 0.64, 1) both;
 }
 
 .hide-scrollbar::-webkit-scrollbar {

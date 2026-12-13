@@ -56,6 +56,8 @@ import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -91,6 +93,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -141,6 +144,7 @@ private fun sheetLayerKey(sheet: ActiveSheet): String = when (sheet) {
     ActiveSheet.MorePlayerActions -> "more_actions"
     ActiveSheet.Queue -> "queue"
     ActiveSheet.Favorites -> "favorites"
+    ActiveSheet.PlayHistory -> "play_history"
     ActiveSheet.Playlists -> "playlists"
     is ActiveSheet.PodcastEpisodes -> "podcast_${sheet.station.id}"
     is ActiveSheet.ChartDetail -> "chart_${sheet.chart.id}"
@@ -164,6 +168,8 @@ fun OverlaySheetStackContainer(
     ui: MkUiState,
     playback: SheetPlaybackSnapshot,
     favoriteTracks: List<Track>,
+    historyTracks: List<Track>,
+    onClearHistory: () -> Unit,
     onDismiss: () -> Unit,
     onOpenSheet: (ActiveSheet) -> Unit,
     onUpdateSearchQuery: (String) -> Unit,
@@ -255,6 +261,8 @@ fun OverlaySheetStackContainer(
                         ui = ui,
                         playback = playback,
                         favoriteTracks = favoriteTracks,
+                        historyTracks = historyTracks,
+                        onClearHistory = onClearHistory,
                         onDismiss = onDismiss,
                         onOpenSheet = onOpenSheet,
                         onUpdateSearchQuery = onUpdateSearchQuery,
@@ -536,6 +544,8 @@ private fun SheetContentRouter(
     ui: MkUiState,
     playback: SheetPlaybackSnapshot,
     favoriteTracks: List<Track>,
+    historyTracks: List<Track>,
+    onClearHistory: () -> Unit,
     onDismiss: () -> Unit,
     onOpenSheet: (ActiveSheet) -> Unit,
     onUpdateSearchQuery: (String) -> Unit,
@@ -671,6 +681,20 @@ private fun SheetContentRouter(
                     onReplaceAll = if (favoriteTracks.isNotEmpty()) {
                         { onReplaceQueue(favoriteTracks) }
                     } else null,
+                    onAddToUserPlaylist = { t -> onOpenSheet(ActiveSheet.AddToPlaylist(t)) },
+                    onEnqueueWithoutPlaying = onEnqueueWithoutPlaying,
+                    onPlayTrack = { t -> onAddToQueueAndPlay(t) }
+                )
+
+                ActiveSheet.PlayHistory -> TrackListSheetBody(
+                    title = "播放历史 · ${historyTracks.size}",
+                    tracks = historyTracks,
+                    currentId = playback.currentTrack?.id,
+                    isLoading = false,
+                    onReplaceAll = if (historyTracks.isNotEmpty()) {
+                        { onReplaceQueue(historyTracks) }
+                    } else null,
+                    onClearAction = if (historyTracks.isNotEmpty()) onClearHistory else null,
                     onAddToUserPlaylist = { t -> onOpenSheet(ActiveSheet.AddToPlaylist(t)) },
                     onEnqueueWithoutPlaying = onEnqueueWithoutPlaying,
                     onPlayTrack = { t -> onAddToQueueAndPlay(t) }
@@ -938,12 +962,20 @@ private fun SettingsSheetBody(
             var isRegister by remember { mutableStateOf(false) }
             var accountInput by remember { mutableStateOf("") }
             var passwordInput by remember { mutableStateOf("") }
+            var confirmPasswordInput by remember { mutableStateOf("") }
+            var showPassword by remember { mutableStateOf(false) }
+            var showConfirmPassword by remember { mutableStateOf(false) }
+            var localAuthError by remember { mutableStateOf<String?>(null) }
             val acc = ui.cloudAccount
 
             LaunchedEffect(acc) {
                 if (acc != null) {
                     authExpanded = false
                     passwordInput = ""
+                    confirmPasswordInput = ""
+                    showPassword = false
+                    showConfirmPassword = false
+                    localAuthError = null
                 }
             }
 
@@ -1046,6 +1078,7 @@ private fun SettingsSheetBody(
                                             .background(if (sel) colors.chipActiveBg else colors.chipInactive)
                                             .bouncyClickable {
                                                 isRegister = reg
+                                                localAuthError = null
                                                 onClearCloudAuthError()
                                             }
                                             .padding(horizontal = 12.dp, vertical = 5.dp)
@@ -1080,28 +1113,91 @@ private fun SettingsSheetBody(
                                 )
                             }
 
-                            Box(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(colors.chipInactive)
-                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (passwordInput.isEmpty()) {
-                                    Text("密码（至少 6 位）", color = colors.textSoft, fontSize = 13.sp)
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (passwordInput.isEmpty()) {
+                                        Text("密码（至少 6 位）", color = colors.textSoft, fontSize = 13.sp)
+                                    }
+                                    BasicTextField(
+                                        value = passwordInput,
+                                        onValueChange = {
+                                            passwordInput = it
+                                            localAuthError = null
+                                        },
+                                        singleLine = true,
+                                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                        textStyle = TextStyle(color = colors.textPrimary, fontSize = 13.5.sp),
+                                        cursorBrush = SolidColor(colors.textPrimary),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                 }
-                                BasicTextField(
-                                    value = passwordInput,
-                                    onValueChange = { passwordInput = it },
-                                    singleLine = true,
-                                    visualTransformation = PasswordVisualTransformation(),
-                                    textStyle = TextStyle(color = colors.textPrimary, fontSize = 13.5.sp),
-                                    cursorBrush = SolidColor(colors.textPrimary),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .bouncyClickable { showPassword = !showPassword },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = if (showPassword) "隐藏密码" else "查看密码",
+                                        tint = colors.textMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
 
-                            ui.cloudAuthError?.let { err ->
+                            if (isRegister) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(colors.chipInactive)
+                                        .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        if (confirmPasswordInput.isEmpty()) {
+                                            Text("再次输入密码确认", color = colors.textSoft, fontSize = 13.sp)
+                                        }
+                                        BasicTextField(
+                                            value = confirmPasswordInput,
+                                            onValueChange = {
+                                                confirmPasswordInput = it
+                                                localAuthError = null
+                                            },
+                                            singleLine = true,
+                                            visualTransformation = if (showConfirmPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                            textStyle = TextStyle(color = colors.textPrimary, fontSize = 13.5.sp),
+                                            cursorBrush = SolidColor(colors.textPrimary),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .bouncyClickable { showConfirmPassword = !showConfirmPassword },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (showConfirmPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = if (showConfirmPassword) "隐藏密码" else "查看密码",
+                                            tint = colors.textMuted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            (localAuthError ?: ui.cloudAuthError)?.let { err ->
                                 Text(text = err, color = colors.heartAccent, fontSize = 12.sp)
                             }
 
@@ -1112,8 +1208,18 @@ private fun SettingsSheetBody(
                                     .background(colors.playButtonBg)
                                     .bouncyClickable {
                                         if (!ui.isCloudAuthBusy) {
-                                            if (isRegister) onCloudSignUp(accountInput, passwordInput)
-                                            else onCloudSignIn(accountInput, passwordInput)
+                                            localAuthError = null
+                                            if (isRegister) {
+                                                if (passwordInput.length < 6) {
+                                                    localAuthError = "密码至少需要 6 位"
+                                                } else if (passwordInput != confirmPasswordInput) {
+                                                    localAuthError = "两次输入的密码不一致"
+                                                } else {
+                                                    onCloudSignUp(accountInput, passwordInput)
+                                                }
+                                            } else {
+                                                onCloudSignIn(accountInput, passwordInput)
+                                            }
                                         }
                                     }
                                     .padding(vertical = 10.dp),

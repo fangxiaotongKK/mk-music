@@ -3,6 +3,8 @@ import {
   CheckCircle2,
   Cloud,
   Download,
+  Eye,
+  EyeOff,
   FileCode2,
   ListPlus,
   Loader2,
@@ -39,7 +41,7 @@ export type ActiveDrawer =
   | null
   | { type: 'music-search' }
   | { type: 'radio-search'; initialTab?: 'search' | 'manual' }
-  | { type: 'track-list'; title: string; subtitle?: string; tracks: Track[]; loading?: boolean }
+  | { type: 'track-list'; title: string; subtitle?: string; tracks: Track[]; loading?: boolean; isHistory?: boolean }
   | { type: 'podcast-episodes'; station: RadioStation; episodes: RadioEpisode[]; loading: boolean }
   | { type: 'queue' }
   | { type: 'add-to-playlist'; track: Track }
@@ -978,6 +980,9 @@ export function SettingsDrawer({
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [authAccount, setAuthAccount] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [authPasswordConfirm, setAuthPasswordConfirm] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
+  const [showPwdConfirm, setShowPwdConfirm] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authErr, setAuthErr] = useState<string | null>(null);
 
@@ -985,6 +990,16 @@ export function SettingsDrawer({
     e.preventDefault();
     if (authBusy) return;
     setAuthErr(null);
+    if (authMode === 'register') {
+      if (authPassword.length < 6) {
+        setAuthErr('密码至少需要 6 位');
+        return;
+      }
+      if (authPassword !== authPasswordConfirm) {
+        setAuthErr('两次输入的密码不一致');
+        return;
+      }
+    }
     setAuthBusy(true);
     const err =
       authMode === 'login'
@@ -995,6 +1010,9 @@ export function SettingsDrawer({
       setAuthErr(err);
     } else {
       setAuthPassword('');
+      setAuthPasswordConfirm('');
+      setShowPwd(false);
+      setShowPwdConfirm(false);
       setAuthExpanded(false);
     }
   };
@@ -1081,7 +1099,7 @@ export function SettingsDrawer({
           <div style={{ padding: '2px 4px 2px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
               <span style={{ fontSize: 17, fontWeight: 600 }}>MK音乐</span>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>v1.0.16</span>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>v1.0.18</span>
             </div>
             <button
               className="chip"
@@ -1260,22 +1278,76 @@ export function SettingsDrawer({
                         fontSize: 13
                       }}
                     />
-                    <input
-                      type="password"
-                      value={authPassword}
-                      onChange={(e) => setAuthPassword(e.target.value)}
-                      placeholder="密码（至少 6 位）"
-                      className="frosted"
-                      style={{
-                        height: 36,
-                        borderRadius: 12,
-                        border: 'none',
-                        outline: 'none',
-                        padding: '0 12px',
-                        color: 'var(--text-primary)',
-                        fontSize: 13
-                      }}
-                    />
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                      <input
+                        type={showPwd ? 'text' : 'password'}
+                        value={authPassword}
+                        onChange={(e) => setAuthPassword(e.target.value)}
+                        placeholder="密码（至少 6 位）"
+                        className="frosted"
+                        style={{
+                          width: '100%',
+                          height: 36,
+                          borderRadius: 12,
+                          border: 'none',
+                          outline: 'none',
+                          padding: '0 38px 0 12px',
+                          color: 'var(--text-primary)',
+                          fontSize: 13
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title={showPwd ? '隐藏密码' : '查看密码'}
+                        onClick={() => setShowPwd((v) => !v)}
+                        style={{
+                          position: 'absolute',
+                          right: 4,
+                          width: 28,
+                          height: 28,
+                          color: 'var(--text-muted)'
+                        }}
+                      >
+                        {showPwd ? <EyeOff size={15} /> : <Eye size={15} />}
+                      </button>
+                    </div>
+                    {authMode === 'register' && (
+                      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                        <input
+                          type={showPwdConfirm ? 'text' : 'password'}
+                          value={authPasswordConfirm}
+                          onChange={(e) => setAuthPasswordConfirm(e.target.value)}
+                          placeholder="再次输入密码确认"
+                          className="frosted"
+                          style={{
+                            width: '100%',
+                            height: 36,
+                            borderRadius: 12,
+                            border: 'none',
+                            outline: 'none',
+                            padding: '0 38px 0 12px',
+                            color: 'var(--text-primary)',
+                            fontSize: 13
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          title={showPwdConfirm ? '隐藏密码' : '查看密码'}
+                          onClick={() => setShowPwdConfirm((v) => !v)}
+                          style={{
+                            position: 'absolute',
+                            right: 4,
+                            width: 28,
+                            height: 28,
+                            color: 'var(--text-muted)'
+                          }}
+                        >
+                          {showPwdConfirm ? <EyeOff size={15} /> : <Eye size={15} />}
+                        </button>
+                      </div>
+                    )}
                     {authErr && <div style={{ fontSize: 12, color: 'var(--heart)' }}>{authErr}</div>}
                     <button
                       type="submit"

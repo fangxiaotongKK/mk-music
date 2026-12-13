@@ -1,5 +1,6 @@
 package com.mk.music.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,11 +38,14 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import com.mk.music.R
 import com.mk.music.data.model.OnlineChart
 import com.mk.music.data.model.OnlinePlaylist
 import com.mk.music.ui.MkUiState
@@ -258,8 +262,8 @@ fun OnlineSpace(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        items(ui.onlineCharts, key = { it.id }) { chart ->
-                            PosterChartCard(chart = chart, onClick = { onOpenChart(chart) })
+                        itemsIndexed(ui.onlineCharts, key = { _, c -> c.id }) { idx, chart ->
+                            PosterChartCard(chart = chart, index = idx, onClick = { onOpenChart(chart) })
                         }
                     }
                 }
@@ -390,11 +394,32 @@ private fun ZonePlaylistVisualCard(
     }
 }
 
+private fun resolveChartArtworkRes(title: String, index: Int): Int {
+    return when {
+        title.contains("热歌") -> R.drawable.chart_hot
+        title.contains("飙升") -> R.drawable.chart_soar
+        title.contains("新歌") -> R.drawable.chart_new
+        title.contains("欧美") -> R.drawable.chart_western
+        title.contains("流行") || title.contains("趋势") || title.contains("热搜") -> R.drawable.chart_trend
+        else -> when (index % 5) {
+            0 -> R.drawable.chart_hot
+            1 -> R.drawable.chart_soar
+            2 -> R.drawable.chart_new
+            3 -> R.drawable.chart_western
+            else -> R.drawable.chart_trend
+        }
+    }
+}
+
 @Composable
 private fun PosterChartCard(
     chart: OnlineChart,
+    index: Int,
     onClick: () -> Unit
 ) {
+    val coverRes = androidx.compose.runtime.remember(chart.title, index) {
+        resolveChartArtworkRes(chart.title, index)
+    }
     Box(
         modifier = Modifier
             .width(244.dp)
@@ -412,62 +437,83 @@ private fun PosterChartCard(
                 )
             )
             .bouncyClickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 16.dp)
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = chart.title,
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+        Image(
+            painter = painterResource(id = coverRes),
+            contentDescription = chart.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        // Atmospheric gradient scrim so title & top-3 preview tracks stay effortlessly legible over cover art
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0x40080A10),
+                            Color(0x78080A10),
+                            Color(0xD2080A10)
+                        )
                     )
-                }
-            }
-
-            if (chart.previewTracks.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    chart.previewTracks.take(3).forEachIndexed { i, t ->
-                        Text(
-                            text = "0${i + 1}  ${t.title} · ${t.artist}",
-                            color = Color.White.copy(alpha = if (i == 0) 0.96f else 0.74f),
-                            fontSize = 12.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                )
+                .padding(horizontal = 18.dp, vertical = 16.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = chart.title,
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
-            } else {
-                Text(
-                    text = chart.subtitle.ifBlank { "点击收听精选榜单" },
-                    color = Color.White.copy(alpha = 0.74f),
-                    fontSize = 12.5.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+
+                if (chart.previewTracks.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        chart.previewTracks.take(3).forEachIndexed { i, t ->
+                            Text(
+                                text = "0${i + 1}  ${t.title} · ${t.artist}",
+                                color = Color.White.copy(alpha = if (i == 0) 0.96f else 0.78f),
+                                fontSize = 12.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = chart.subtitle.ifBlank { "点击收听精选榜单" },
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 12.5.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

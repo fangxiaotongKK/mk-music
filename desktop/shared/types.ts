@@ -192,6 +192,7 @@ export interface PersistedStore {
   settings: AppSettings;
   favoriteIds: string[];
   favoriteRadioIds: string[];
+  historyIds: string[];
   cachedTracks: Track[];
   playlists: UserPlaylist[];
   plugins: InstalledPlugin[];
@@ -243,6 +244,7 @@ export const DEFAULT_STORE: PersistedStore = {
   settings: DEFAULT_SETTINGS,
   favoriteIds: [],
   favoriteRadioIds: [],
+  historyIds: [],
   cachedTracks: [],
   playlists: [],
   plugins: [],

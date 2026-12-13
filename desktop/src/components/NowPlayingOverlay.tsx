@@ -8,6 +8,7 @@ import {
   Minimize2,
   Minus,
   Pause,
+  Pin,
   Play,
   Repeat,
   Repeat1,
@@ -36,8 +37,10 @@ export function NowPlayingOverlay({
   accentColors,
   desktopLyricsEnabled,
   isMaximized,
+  isAlwaysOnTop,
   closeToTray,
   onClose,
+  onToggleAlwaysOnTop,
   onMinimize,
   onToggleMaximize,
   onCloseWindow,
@@ -65,8 +68,10 @@ export function NowPlayingOverlay({
   accentColors: [string, string];
   desktopLyricsEnabled: boolean;
   isMaximized: boolean;
+  isAlwaysOnTop: boolean;
   closeToTray: boolean;
   onClose: () => void;
+  onToggleAlwaysOnTop: () => void;
   onMinimize: () => void;
   onToggleMaximize: () => void;
   onCloseWindow: () => void;
@@ -214,8 +219,21 @@ export function NowPlayingOverlay({
           <ChevronDown size={20} />
         </button>
 
-        {/* Top-Right Window Controls: Minimize / Maximize / Close */}
+        {/* Top-Right Window Controls: Always-on-Top Pin / Minimize / Maximize / Close */}
         <div className="no-drag" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <button
+            className="icon-btn"
+            title={isAlwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
+            onClick={onToggleAlwaysOnTop}
+            style={{
+              width: 32,
+              height: 32,
+              background: isAlwaysOnTop ? pillBg : 'transparent',
+              color: isAlwaysOnTop ? fgPrimary : fgMuted
+            }}
+          >
+            <Pin size={14} style={{ transform: isAlwaysOnTop ? 'rotate(0deg)' : 'rotate(45deg)', transition: 'transform 220ms cubic-bezier(0.34, 1.4, 0.64, 1)' }} />
+          </button>
           <button
             className="icon-btn"
             title="最小化"
@@ -350,13 +368,14 @@ export function NowPlayingOverlay({
             </div>
           </div>
 
-          {/* Luminous Gradient Seek Bar */}
+          {/* Living Canvas Luminous Gradient Seek Bar */}
           <div>
             <LuminousProgressBar
               progress={progress}
               accentHex={primaryAura}
-              height={6}
+              height={9}
               isLive={activeTrack.isLiveStream}
+              isPlaying={isPlaying}
               onSeekRatio={(r) => {
                 if (durationMs > 0) onSeekTo(r * durationMs);
               }}

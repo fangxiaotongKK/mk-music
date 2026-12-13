@@ -8,6 +8,7 @@ import {
   Minimize2,
   Minus,
   Pause,
+  Pin,
   Play,
   Repeat,
   Repeat1,
@@ -83,6 +84,7 @@ function MainDesktopApp() {
   // Navigation & Window state
   const [activeTab, setActiveTab] = useState<SpaceTab>(0);
   const [isMaximized, setIsMaximized] = useState(false);
+  const [isAlwaysOnTop, setIsAlwaysOnTop] = useState(false);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const [drawer, setDrawer] = useState<ActiveDrawer>(null);
   const [renderedDrawer, setRenderedDrawer] = useState<ActiveDrawer>(null);
@@ -260,6 +262,7 @@ function MainDesktopApp() {
         const syncableChanged =
           prev.favoriteIds !== next.favoriteIds ||
           prev.favoriteRadioIds !== next.favoriteRadioIds ||
+          prev.historyIds !== next.historyIds ||
           prev.playlists !== next.playlists ||
           prev.plugins !== next.plugins ||
           prev.customRadios !== next.customRadios ||
@@ -342,6 +345,7 @@ function MainDesktopApp() {
     });
 
     const unsubMax = window.mkApi.onMaximized(setIsMaximized);
+    const unsubPin = window.mkApi.onAlwaysOnTopChanged(setIsAlwaysOnTop);
     const unsubProg = window.mkApi.onPluginImportProgress((s) => setPluginStatus(s));
     const unsubLyrState = window.mkApi.onLyricsStateChanged((st) => {
       setDesktopLyricsEnabled(st.enabled);
@@ -350,6 +354,7 @@ function MainDesktopApp() {
     return () => {
       alive = false;
       unsubMax();
+      unsubPin();
       unsubProg();
       unsubLyrState();
     };
@@ -499,7 +504,19 @@ function MainDesktopApp() {
       setLyrics([]);
       persistSessionNow(list, idx, startPosMs, playModeRef.current);
 
-      // Extract ambient aura colors from cover art (or auto-fetch HD cover if missing, e.g. Kuwo Hot Charts!)
+      // Record non-live track into cloud-synced Play History (most recent first, max 200)
+      if (track.sourceType !== 'RADIO_LIVE') {
+        updateStore((prev) => {
+          const nextHistory = [track.id, ...prev.historyIds.filter((id) => id !== track.id)].slice(0, 200);
+          const hasCached = prev.cachedTracks.some((t) => t.id === track.id);
+          const cachedTracks = hasCached
+            ? prev.cachedTracks.map((t) => (t.id === track.id ? track : t))
+            : [track, ...prev.cachedTracks];
+          return { ...prev, historyIds: nextHistory, cachedTracks };
+        });
+      }
+
+      // Also keep hdCover synced inside cachedTracks so Play History / Favorites always have art!
       if (track.artworkUri) {
         extractCoverColors(track.artworkUri).then((pair) => {
           if (resolveTokenRef.current === token) setAccentColors(pair);
@@ -510,6 +527,12 @@ function MainDesktopApp() {
           setQueue((prev) =>
             prev.map((item) => (item.id === track.id ? { ...item, artworkUri: hdCover } : item))
           );
+          updateStore((prev) => ({
+            ...prev,
+            cachedTracks: prev.cachedTracks.map((item) =>
+              item.id === track.id ? { ...item, artworkUri: hdCover } : item
+            )
+          }));
           extractCoverColors(hdCover).then((pair) => {
             if (resolveTokenRef.current === token) setAccentColors(pair);
           });
@@ -559,7 +582,7 @@ function MainDesktopApp() {
         }
       }
     },
-    [persistSessionNow, resolveTrackUrl, showToast]
+    [persistSessionNow, resolveTrackUrl, showToast, updateStore]
   );
 
   const skipNext = useCallback(
@@ -941,7 +964,7 @@ function MainDesktopApp() {
                 background: 'var(--seg-active)',
                 boxShadow: '0 2px 10px rgba(14, 18, 28, 0.08)',
                 transform: `translate3d(${activeTab * 78}px, 0, 0)`,
-                transition: 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)',
+                transition: 'transform 420ms cubic-bezier(0.34, 1.38, 0.64, 1)',
                 pointerEvents: 'none'
               }}
             />
@@ -1005,6 +1028,20 @@ function MainDesktopApp() {
         >
           <button
             className="icon-btn"
+            title={isAlwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
+            onClick={() => void window.mkApi.toggleAlwaysOnTop()}
+            style={{
+              width: 34,
+              height: 34,
+              background: isAlwaysOnTop ? 'var(--chip-active-bg)' : undefined,
+              color: isAlwaysOnTop ? 'var(--chip-active-fg)' : 'var(--text-muted)'
+            }}
+          >
+            <Pin size={15.5} style={{ transform: isAlwaysOnTop ? 'rotate(0deg)' : 'rotate(36deg)', transition: 'transform 260ms cubic-bezier(0.34, 1.45, 0.64, 1)' }} />
+          </button>
+
+          <button
+            className="icon-btn"
             title="设置、音源与备份"
             onClick={() => setDrawer({ type: 'settings', initialSection: 'general' })}
             style={{ width: 34, height: 34 }}
@@ -1056,12 +1093,14 @@ function MainDesktopApp() {
           style={{
             flex: 1,
             minHeight: 0,
+            width: '300%',
             display: 'flex',
-            flexDirection: 'column',
-            width: '100%'
+            transform: `translate3d(-${(activeTab * 100) / 3}%, 0, 0)`,
+            transition: 'transform 460ms cubic-bezier(0.24, 1.12, 0.36, 1)',
+            willChange: 'transform'
           }}
         >
-          {activeTab === 0 && (
+          <div style={{ width: '33.333333%', height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
             <MusicSpace
               activePlugin={activePlugin}
               enabledPlugins={enabledPlugins}
@@ -1102,9 +1141,9 @@ function MainDesktopApp() {
               onReplaceQueue={replaceQueueAndPlay}
               onOpenPluginManager={() => setDrawer({ type: 'settings', initialSection: 'plugins' })}
             />
-          )}
+          </div>
 
-          {activeTab === 1 && (
+          <div style={{ width: '33.333333%', height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
             <RadioSpace
               selectedCategory={radioCategory}
               builtInRadios={builtInRadios}
@@ -1119,11 +1158,12 @@ function MainDesktopApp() {
               onToggleFavorite={toggleFavoriteRadio}
               onOpenAddCustom={() => setDrawer({ type: 'radio-search', initialTab: 'manual' })}
             />
-          )}
+          </div>
 
-          {activeTab === 2 && (
+          <div style={{ width: '33.333333%', height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
             <LibrarySpace
               favoriteCount={store.favoriteIds.length}
+              historyCount={store.historyIds.length}
               playlists={store.playlists}
               localFolders={store.settings.localFolderUris.filter((f) => !f.startsWith('content://'))}
               localTracks={localTracks}
@@ -1134,6 +1174,14 @@ function MainDesktopApp() {
                   type: 'track-list',
                   title: `红心收藏 · ${store.favoriteIds.length}`,
                   tracks: getTracksByIds(store.favoriteIds)
+                })
+              }
+              onOpenHistory={() =>
+                setDrawer({
+                  type: 'track-list',
+                  title: `播放历史 · ${store.historyIds.length}`,
+                  tracks: getTracksByIds(store.historyIds),
+                  isHistory: true
                 })
               }
               onOpenUserPlaylist={(pl) =>
@@ -1199,7 +1247,7 @@ function MainDesktopApp() {
               onEnqueueTrack={enqueueWithoutPlaying}
               onAddTrackToPlaylist={(t) => setDrawer({ type: 'add-to-playlist', track: t })}
             />
-          )}
+          </div>
         </div>
       </main>
 
@@ -1224,6 +1272,7 @@ function MainDesktopApp() {
             progress={progressRatio}
             accentHex={accentColors[0]}
             height={5}
+            isPlaying={isPlaying}
             isLive={Boolean(currentTrack?.isLiveStream)}
             onSeekRatio={(r) => {
               if (durationMs > 0) audioRef.current?.seekTo(r * durationMs);
@@ -1602,6 +1651,15 @@ function MainDesktopApp() {
           loading={renderedDrawer.loading}
           currentPlayingId={currentTrack?.id ?? null}
           onReplaceAll={() => replaceQueueAndPlay(renderedDrawer.tracks)}
+          onClearAll={
+            renderedDrawer.isHistory
+              ? () => {
+                  updateStore((s) => ({ ...s, historyIds: [] }));
+                  setDrawer(null);
+                  showToast('已清空播放历史');
+                }
+              : undefined
+          }
           onPlayTrack={addToQueueAndPlay}
           onEnqueueTrack={enqueueWithoutPlaying}
           onAddToPlaylist={(t) => setDrawer({ type: 'add-to-playlist', track: t })}
@@ -1924,8 +1982,10 @@ function MainDesktopApp() {
         accentColors={accentColors}
         desktopLyricsEnabled={desktopLyricsEnabled}
         isMaximized={isMaximized}
+        isAlwaysOnTop={isAlwaysOnTop}
         closeToTray={store.settings.closeToTray !== false}
         onClose={() => setNowPlayingOpen(false)}
+        onToggleAlwaysOnTop={() => void window.mkApi.toggleAlwaysOnTop()}
         onMinimize={() => window.mkApi.minimize()}
         onToggleMaximize={() => window.mkApi.toggleMaximize()}
         onCloseWindow={() => window.mkApi.closeWindow()}
@@ -2048,14 +2108,14 @@ function MainDesktopApp() {
         </div>
       )}
 
-      {/* ==================== FLOATING TOAST (Smooth Fade + Slide) ==================== */}
+      {/* ==================== FLOATING TOAST (Crisp Q-Bounce Physical Pop-Down!) ==================== */}
       <div
         className="frosted-sheet"
         style={{
           position: 'fixed',
           top: 66,
           left: '50%',
-          transform: toast ? 'translate3d(-50%, 0, 0) scale(1)' : 'translate3d(-50%, -10px, 0) scale(0.95)',
+          transform: toast ? 'translate3d(-50%, 0, 0) scale(1)' : 'translate3d(-50%, -88px, 0) scale(0.9)',
           opacity: toast ? 1 : 0,
           zIndex: 90,
           padding: '8px 18px',
@@ -2063,7 +2123,9 @@ function MainDesktopApp() {
           fontSize: 13,
           fontWeight: 500,
           pointerEvents: 'none',
-          transition: 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease'
+          transition: toast
+            ? 'transform 360ms cubic-bezier(0.34, 1.42, 0.64, 1), opacity 40ms linear'
+            : 'transform 220ms cubic-bezier(0.45, 0, 0.8, 1), opacity 40ms linear 180ms'
         }}
       >
         {toast || lastToast}

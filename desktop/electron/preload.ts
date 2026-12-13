@@ -13,6 +13,12 @@ export const mkApi = {
   minimize: () => ipcRenderer.send('window:minimize'),
   toggleMaximize: () => ipcRenderer.send('window:toggle-maximize'),
   closeWindow: () => ipcRenderer.send('window:close'),
+  toggleAlwaysOnTop: (): Promise<boolean> => ipcRenderer.invoke('window:toggle-always-on-top'),
+  onAlwaysOnTopChanged: (cb: (val: boolean) => void): (() => void) => {
+    const handler = (_e: any, v: boolean) => cb(v);
+    ipcRenderer.on('window:always-on-top', handler);
+    return () => { ipcRenderer.removeListener('window:always-on-top', handler); };
+  },
   onMaximized: (cb: (val: boolean) => void): (() => void) => {
     const handler = (_e: any, v: boolean) => cb(v);
     ipcRenderer.on('window:maximized', handler);

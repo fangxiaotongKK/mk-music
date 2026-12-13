@@ -415,6 +415,15 @@ function registerIpcHandlers(): void {
     }
   });
 
+  // Window Always-on-Top Toggle IPC
+  ipcMain.handle('window:toggle-always-on-top', () => {
+    if (!mainWin) return false;
+    const next = !mainWin.isAlwaysOnTop();
+    mainWin.setAlwaysOnTop(next, 'normal');
+    mainWin.webContents.send('window:always-on-top', next);
+    return next;
+  });
+
   // Desktop Lyrics IPC
   ipcMain.on('lyrics:toggle', (_e, show: boolean) => createOrToggleLyricsWindow(show));
   ipcMain.on('lyrics:set-lock', (_e, locked: boolean) => setLyricsLocked(locked));

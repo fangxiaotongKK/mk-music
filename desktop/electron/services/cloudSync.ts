@@ -27,6 +27,7 @@ interface StoredCloudSession {
 interface CloudSyncPayload {
   favoriteIds: string[];
   favoriteRadioIds: string[];
+  historyIds?: string[];
   playlists: UserPlaylist[];
   cachedTracks: Track[];
   plugins: InstalledPlugin[];
@@ -248,15 +249,15 @@ async function ensureFreshSession(): Promise<StoredCloudSession | null> {
 }
 
 function buildSyncPayload(store: PersistedStore): CloudSyncPayload {
-  // Keep all tracks referenced by favorites or playlists + up to 200 additional cached metadata
-  const neededIds = new Set<string>(store.favoriteIds);
+  // Keep all tracks referenced by favorites, playlists, or recent play history + up to 150 extra metadata
+  const neededIds = new Set<string>([...store.favoriteIds, ...store.historyIds.slice(0, 200)]);
   for (const pl of store.playlists) {
     for (const id of pl.trackIds) neededIds.add(id);
   }
   const essential: Track[] = [];
   const extras: Track[] = [];
   for (const t of store.cachedTracks) {
-    if (t.sourceType === 'LOCAL') continue; // local disk paths don't apply across devices
+    if (t.sourceType === 'LOCAL') continue;
     if (neededIds.has(t.id)) essential.push(t);
     else if (extras.length < 150) extras.push(t);
   }
@@ -264,6 +265,7 @@ function buildSyncPayload(store: PersistedStore): CloudSyncPayload {
   return {
     favoriteIds: store.favoriteIds,
     favoriteRadioIds: store.favoriteRadioIds,
+    historyIds: store.historyIds.slice(0, 200),
     playlists: store.playlists,
     cachedTracks: [...essential, ...extras],
     plugins: store.plugins,
@@ -275,6 +277,7 @@ function buildSyncPayload(store: PersistedStore): CloudSyncPayload {
 function unionMergeWithCloud(local: PersistedStore, cloud: Partial<CloudSyncPayload>): PersistedStore {
   const cFavs = Array.isArray(cloud.favoriteIds) ? cloud.favoriteIds : [];
   const cFavRadios = Array.isArray(cloud.favoriteRadioIds) ? cloud.favoriteRadioIds : [];
+  const cHistory = Array.isArray(cloud.historyIds) ? cloud.historyIds : [];
   const cPlaylists = Array.isArray(cloud.playlists) ? cloud.playlists : [];
   const cTracks = Array.isArray(cloud.cachedTracks) ? cloud.cachedTracks : [];
   const cPlugins = Array.isArray(cloud.plugins) ? cloud.plugins : [];
@@ -282,6 +285,7 @@ function unionMergeWithCloud(local: PersistedStore, cloud: Partial<CloudSyncPayl
 
   const favoriteIds = Array.from(new Set([...cFavs, ...local.favoriteIds]));
   const favoriteRadioIds = Array.from(new Set([...cFavRadios, ...local.favoriteRadioIds]));
+  const historyIds = Array.from(new Set([...cHistory, ...local.historyIds])).slice(0, 200);
 
   const trackMap = new Map(local.cachedTracks.map((t) => [t.id, t]));
   for (const t of cTracks) trackMap.set(t.id, t);
@@ -320,6 +324,7 @@ function unionMergeWithCloud(local: PersistedStore, cloud: Partial<CloudSyncPayl
     ...local,
     favoriteIds,
     favoriteRadioIds,
+    historyIds,
     cachedTracks: Array.from(trackMap.values()),
     playlists: Array.from(plMap.values()),
     plugins,
@@ -346,6 +351,7 @@ function applyCloudSnapshot(local: PersistedStore, cloud: Partial<CloudSyncPaylo
     ...local,
     favoriteIds: Array.isArray(cloud.favoriteIds) ? cloud.favoriteIds : local.favoriteIds,
     favoriteRadioIds: Array.isArray(cloud.favoriteRadioIds) ? cloud.favoriteRadioIds : local.favoriteRadioIds,
+    historyIds: Array.isArray(cloud.historyIds) ? cloud.historyIds.slice(0, 200) : local.historyIds,
     playlists: Array.isArray(cloud.playlists) ? cloud.playlists : local.playlists,
     cachedTracks: Array.from(trackMap.values()),
     plugins,

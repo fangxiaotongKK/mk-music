@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   FolderPlus,
   Heart,
   ListMusic,
@@ -1212,12 +1213,14 @@ export function RadioSpace({
  * ============================================================================ */
 export function LibrarySpace({
   favoriteCount,
+  historyCount,
   playlists,
   localFolders,
   localTracks,
   isScanning,
   currentPlayingId,
   onOpenFavorites,
+  onOpenHistory,
   onOpenUserPlaylist,
   onCreatePlaylist,
   onDeletePlaylist,
@@ -1230,12 +1233,14 @@ export function LibrarySpace({
   onAddTrackToPlaylist
 }: {
   favoriteCount: number;
+  historyCount: number;
   playlists: UserPlaylist[];
   localFolders: string[];
   localTracks: Track[];
   isScanning: boolean;
   currentPlayingId: string | null;
   onOpenFavorites: () => void;
+  onOpenHistory: () => void;
   onOpenUserPlaylist: (pl: UserPlaylist) => void;
   onCreatePlaylist: (name: string) => void;
   onDeletePlaylist: (id: string) => void;
@@ -1289,6 +1294,37 @@ export function LibrarySpace({
           <div>
             <div style={{ fontSize: 15, fontWeight: 600 }}>红心收藏</div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{favoriteCount} 首歌曲</div>
+          </div>
+        </div>
+
+        <div
+          onClick={onOpenHistory}
+          className="frosted card-interactive"
+          style={{
+            borderRadius: 20,
+            padding: '16px 18px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 14
+          }}
+        >
+          <div
+            style={{
+              width: 46,
+              height: 46,
+              borderRadius: 14,
+              background: 'rgba(104, 134, 178, 0.16)',
+              color: '#5F7EA8',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            <Clock size={21} />
+          </div>
+          <div>
+            <div style={{ fontSize: 15, fontWeight: 600 }}>播放历史</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{historyCount} 首最近播放</div>
           </div>
         </div>
 

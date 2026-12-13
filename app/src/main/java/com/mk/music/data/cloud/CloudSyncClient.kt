@@ -44,6 +44,7 @@ private data class StoredCloudSession(
 private data class CloudSyncPayload(
     val favoriteIds: List<String> = emptyList(),
     val favoriteRadioIds: List<String> = emptyList(),
+    val historyIds: List<String> = emptyList(),
     val playlists: List<UserPlaylist> = emptyList(),
     val cachedTracks: List<Track> = emptyList(),
     val plugins: List<InstalledPlugin> = emptyList(),
@@ -286,6 +287,7 @@ class CloudSyncClient(private val context: Context) {
 
     private fun buildPayload(store: PersistedStore): CloudSyncPayload {
         val neededIds = LinkedHashSet<String>(store.favoriteIds)
+        neededIds.addAll(store.historyIds.take(200))
         store.playlists.forEach { pl -> neededIds.addAll(pl.trackIds) }
         val essential = mutableListOf<Track>()
         val extras = mutableListOf<Track>()
@@ -297,6 +299,7 @@ class CloudSyncClient(private val context: Context) {
         return CloudSyncPayload(
             favoriteIds = store.favoriteIds,
             favoriteRadioIds = store.favoriteRadioIds,
+            historyIds = store.historyIds.take(200),
             playlists = store.playlists,
             cachedTracks = essential + extras,
             plugins = store.plugins,
@@ -338,6 +341,7 @@ class CloudSyncClient(private val context: Context) {
     ): PersistedStore {
         val favs = (cloud.favoriteIds + local.favoriteIds).distinct()
         val favRadios = (cloud.favoriteRadioIds + local.favoriteRadioIds).distinct()
+        val history = (cloud.historyIds + local.historyIds).distinct().take(200)
         val tracks = (cloud.cachedTracks + local.cachedTracks).distinctBy { it.id }
 
         val plMap = LinkedHashMap<String, UserPlaylist>()
@@ -364,6 +368,7 @@ class CloudSyncClient(private val context: Context) {
             settings = local.settings.copy(activeOnlinePluginId = activeId),
             favoriteIds = favs,
             favoriteRadioIds = favRadios,
+            historyIds = history,
             cachedTracks = tracks,
             playlists = plMap.values.toList(),
             plugins = plugins,
@@ -381,6 +386,7 @@ class CloudSyncClient(private val context: Context) {
             settings = local.settings.copy(activeOnlinePluginId = activeId),
             favoriteIds = cloud.favoriteIds,
             favoriteRadioIds = cloud.favoriteRadioIds,
+            historyIds = cloud.historyIds.take(200),
             cachedTracks = tracks,
             playlists = cloud.playlists,
             plugins = cloud.plugins,

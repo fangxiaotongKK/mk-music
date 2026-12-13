@@ -13,6 +13,7 @@ export function normalizeStore(raw: Partial<PersistedStore> | null | undefined):
     settings: { ...DEFAULT_SETTINGS, ...(raw.settings ?? {}) },
     favoriteIds: Array.isArray(raw.favoriteIds) ? raw.favoriteIds : [],
     favoriteRadioIds: Array.isArray(raw.favoriteRadioIds) ? raw.favoriteRadioIds : [],
+    historyIds: Array.isArray(raw.historyIds) ? raw.historyIds : [],
     cachedTracks: Array.isArray(raw.cachedTracks) ? raw.cachedTracks : [],
     playlists: Array.isArray(raw.playlists) ? raw.playlists : [],
     plugins: Array.isArray(raw.plugins) ? raw.plugins : [],
@@ -79,6 +80,7 @@ export function mergeBackupIntoStore(
 
   const favIds = Array.from(new Set([...parsed.favoriteIds, ...current.favoriteIds]));
   const favRadioIds = Array.from(new Set([...parsed.favoriteRadioIds, ...current.favoriteRadioIds]));
+  const historyIds = Array.from(new Set([...parsed.historyIds, ...current.historyIds])).slice(0, 200);
 
   const trackMap = new Map(current.cachedTracks.map((t) => [t.id, t]));
   for (const t of parsed.cachedTracks) trackMap.set(t.id, t);
@@ -117,6 +119,7 @@ export function mergeBackupIntoStore(
     ...current,
     favoriteIds: favIds,
     favoriteRadioIds: favRadioIds,
+    historyIds,
     cachedTracks: Array.from(trackMap.values()),
     playlists: Array.from(plMap.values()),
     plugins: mergedPlugins,

@@ -22,10 +22,12 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -56,6 +58,7 @@ fun LibrarySpace(
     ui: MkUiState,
     currentPlayingId: String?,
     onOpenFavorites: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenPlaylists: () -> Unit,
     onPickLocalFolder: () -> Unit,
     onRemoveLocalFolder: (String) -> Unit,
@@ -157,6 +160,58 @@ fun LibrarySpace(
                             Text("${ui.playlists.size} 个歌单", color = Color.White.copy(alpha = 0.68f), fontSize = 12.sp)
                         }
                     }
+                }
+            }
+        }
+
+        // 1.5 Cloud-Synced Play History Banner Card
+        item(key = "library_play_history_card") {
+            BorderlessFrostedBox(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bouncyClickable(onClick = onOpenHistory),
+                shape = RoundedCornerShape(24.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF5D76E8).copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = Color(0xFF5D76E8),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "播放历史",
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "${ui.historyIds.size} 首最近播放 · 随账号自动同步",
+                            color = colors.textMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.textSoft,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }

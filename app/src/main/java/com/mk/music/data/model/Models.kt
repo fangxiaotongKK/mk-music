@@ -214,6 +214,7 @@ data class PersistedStore(
     val settings: AppSettings = AppSettings(),
     val favoriteIds: List<String> = emptyList(),
     val favoriteRadioIds: List<String> = emptyList(),
+    val historyIds: List<String> = emptyList(),
     val cachedTracks: List<Track> = emptyList(),
     val playlists: List<UserPlaylist> = emptyList(),
     val plugins: List<InstalledPlugin> = emptyList(),

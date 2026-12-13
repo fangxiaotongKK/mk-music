@@ -66,6 +66,7 @@ sealed interface ActiveSheet {
     data object MorePlayerActions : ActiveSheet
     data object Queue : ActiveSheet
     data object Favorites : ActiveSheet
+    data object PlayHistory : ActiveSheet
     data object Playlists : ActiveSheet
     data class PodcastEpisodes(val station: RadioStation) : ActiveSheet
     data class ChartDetail(val chart: OnlineChart) : ActiveSheet
@@ -88,6 +89,7 @@ data class MkUiState(
     val hasAudioPermission: Boolean = false,
     val favoriteIds: Set<String> = emptySet(),
     val favoriteRadioIds: Set<String> = emptySet(),
+    val historyIds: List<String> = emptyList(),
     val playlists: List<UserPlaylist> = emptyList(),
     val plugins: List<InstalledPlugin> = emptyList(),
     val activeOnlinePluginId: String? = null,
@@ -160,7 +162,10 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
         playerController.connect()
         playerController.onRequestResolveUrl = { track -> resolveTrackUrl(track) }
         playerController.onTrackChangedForLyrics = { track -> loadTrackLyrics(track) }
-        playerController.onTrackStarted = { track -> refreshAmbientFromArtwork(track) }
+        playerController.onTrackStarted = { track ->
+            refreshAmbientFromArtwork(track)
+            recordPlayHistory(track)
+        }
         playerController.onSessionChanged = { scheduleSessionSave() }
 
         viewModelScope.launch {
@@ -206,6 +211,7 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
                     settings = storeCache.settings,
                     favoriteIds = storeCache.favoriteIds.toSet(),
                     favoriteRadioIds = storeCache.favoriteRadioIds.toSet(),
+                    historyIds = storeCache.historyIds,
                     playlists = storeCache.playlists,
                     plugins = storeCache.plugins,
                     customRadios = storeCache.customRadios,
@@ -1292,6 +1298,26 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
             .filter { it.sourceType != TrackSourceType.RADIO_LIVE && it.sourceType != TrackSourceType.PODCAST_RSS }
     }
 
+    private fun recordPlayHistory(track: Track) {
+        if (track.sourceType == TrackSourceType.RADIO_LIVE) return
+        val nextHistory = (listOf(track.id) + storeCache.historyIds.filterNot { it == track.id }).take(200)
+        val cached = (listOf(track) + storeCache.cachedTracks.filterNot { it.id == track.id })
+        _ui.update { it.copy(historyIds = nextHistory) }
+        persist { copy(historyIds = nextHistory, cachedTracks = cached) }
+    }
+
+    fun getHistoryTracks(): List<Track> {
+        val allKnown = (_ui.value.localTracks + storeCache.cachedTracks + playback.value.queue).associateBy { it.id }
+        return _ui.value.historyIds
+            .mapNotNull { allKnown[it] }
+            .filter { it.sourceType != TrackSourceType.RADIO_LIVE }
+    }
+
+    fun clearPlayHistory() {
+        _ui.update { it.copy(historyIds = emptyList(), toastMessage = "已清空播放历史") }
+        persist { copy(historyIds = emptyList()) }
+    }
+
     fun createPlaylist(name: String) {
         if (name.isBlank()) return
         val pl = UserPlaylist(id = "pl_${UUID.randomUUID().toString().take(8)}", name = name.trim())
@@ -1496,6 +1522,7 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
             }
             val mergedFavs = (storeCache.favoriteIds + parsed.favoriteIds).distinct()
             val mergedRadioFavs = (storeCache.favoriteRadioIds + parsed.favoriteRadioIds).distinct()
+            val mergedHistory = (parsed.historyIds + storeCache.historyIds).distinct().take(200)
             val mergedCached = (parsed.cachedTracks + storeCache.cachedTracks).distinctBy { it.id }
             val mergedPlaylists = (parsed.playlists + storeCache.playlists).distinctBy { it.id }
             val mergedPlugins = dedupePlugins(parsed.plugins + storeCache.plugins)
@@ -1510,6 +1537,7 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
                 ),
                 favoriteIds = mergedFavs,
                 favoriteRadioIds = mergedRadioFavs,
+                historyIds = mergedHistory,
                 cachedTracks = mergedCached,
                 playlists = mergedPlaylists,
                 plugins = mergedPlugins,
@@ -1521,6 +1549,7 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
                     settings = storeCache.settings,
                     favoriteIds = mergedFavs.toSet(),
                     favoriteRadioIds = mergedRadioFavs.toSet(),
+                    historyIds = mergedHistory,
                     playlists = mergedPlaylists,
                     plugins = mergedPlugins,
                     customRadios = mergedRadios,
@@ -1740,6 +1769,7 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
                     settings = storeCache.settings,
                     favoriteIds = storeCache.favoriteIds.toSet(),
                     favoriteRadioIds = storeCache.favoriteRadioIds.toSet(),
+                    historyIds = storeCache.historyIds,
                     playlists = storeCache.playlists,
                     plugins = storeCache.plugins,
                     customRadios = storeCache.customRadios,
