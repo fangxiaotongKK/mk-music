@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Podcast, Radio, Disc3 } from 'lucide-react';
+import { Podcast, Radio } from 'lucide-react';
 import mkLogoPng from '../assets/mk-logo.png';
 
 /**
@@ -92,14 +92,47 @@ const MORANDI_THEMES: [string, string, string][] = [
   ['#362428', '#734B54', '#C48E9B']
 ];
 
+import defaultCover01 from '../assets/default-covers/default_cover_01.jpg';
+import defaultCover02 from '../assets/default-covers/default_cover_02.jpg';
+import defaultCover03 from '../assets/default-covers/default_cover_03.jpg';
+import defaultCover04 from '../assets/default-covers/default_cover_04.jpg';
+import defaultCover05 from '../assets/default-covers/default_cover_05.jpg';
+import defaultCover06 from '../assets/default-covers/default_cover_06.jpg';
+import defaultCover07 from '../assets/default-covers/default_cover_07.jpg';
+import defaultCover08 from '../assets/default-covers/default_cover_08.jpg';
+import defaultCover09 from '../assets/default-covers/default_cover_09.jpg';
+import defaultCover10 from '../assets/default-covers/default_cover_10.jpg';
+import defaultCover11 from '../assets/default-covers/default_cover_11.jpg';
+import defaultCover12 from '../assets/default-covers/default_cover_12.jpg';
+
+const DEFAULT_COVER_PRESETS: Array<{ src: string; primary: string; secondary: string }> = [
+  { src: defaultCover01, primary: '#E0966C', secondary: '#5C6994' },
+  { src: defaultCover02, primary: '#3E7C85', secondary: '#8CAEB5' },
+  { src: defaultCover03, primary: '#B85A9E', secondary: '#3B7A9E' },
+  { src: defaultCover04, primary: '#D49EA8', secondary: '#9C92B2' },
+  { src: defaultCover05, primary: '#C69754', secondary: '#7F8654' },
+  { src: defaultCover06, primary: '#C89452', secondary: '#3D5B5C' },
+  { src: defaultCover07, primary: '#C76B38', secondary: '#7A4C2E' },
+  { src: defaultCover08, primary: '#6B78B4', secondary: '#3B4268' },
+  { src: defaultCover09, primary: '#A88B68', secondary: '#7E8F78' },
+  { src: defaultCover10, primary: '#5EA8D0', secondary: '#E2A8BC' },
+  { src: defaultCover11, primary: '#4AB890', secondary: '#315266' },
+  { src: defaultCover12, primary: '#4E9EA8', secondary: '#C89B66' }
+];
+
 function hashStr(s: string): number {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
   return Math.abs(h);
 }
 
+export function getDefaultCoverArt(seed: string): { src: string; primary: string; secondary: string } {
+  return DEFAULT_COVER_PRESETS[hashStr(seed) % DEFAULT_COVER_PRESETS.length];
+}
+
 /**
- * Harmonious Morandi acoustic artwork placeholder (for tracks, playlists, and radio stations without cover art).
+ * Curated high-aesthetic artwork component backed by 12 diverse default cover artworks
+ * (anime, landscapes, portraits, neon night, pastel ocean, cozy lo-fi, aurora, vintage vinyl).
  */
 export function CoverArt({
   src,
@@ -120,10 +153,10 @@ export function CoverArt({
   useEffect(() => {
     setFailed(false);
   }, [src]);
-  const idx = useMemo(() => hashStr(seed) % MORANDI_THEMES.length, [seed]);
-  const [base, mid, glow] = MORANDI_THEMES[idx];
+  const themeIdx = useMemo(() => hashStr(seed) % MORANDI_THEMES.length, [seed]);
+  const [base, mid] = MORANDI_THEMES[themeIdx];
   const showImg = Boolean(src && !failed);
-  const iconPx = typeof size === 'number' ? Math.round(size * 0.4) : 28;
+  const defaultSrc = useMemo(() => getDefaultCoverArt(seed).src, [seed]);
 
   return (
     <div
@@ -141,25 +174,18 @@ export function CoverArt({
         justifyContent: 'center'
       }}
     >
-      {/* Subtle acoustic concentric rings */}
-      <svg
-        width="100%"
-        height="100%"
-        viewBox="0 0 80 80"
-        style={{ position: 'absolute', inset: 0, opacity: 0.42 }}
-      >
-        <circle cx="66" cy="18" r="34" fill={glow} fillOpacity="0.28" />
-        <circle cx="62" cy="56" r="24" stroke="#fff" strokeOpacity="0.22" strokeWidth="1.4" fill="none" />
-        <circle cx="62" cy="56" r="38" stroke="#fff" strokeOpacity="0.14" strokeWidth="1.2" fill="none" />
-      </svg>
-
-      {kind === 'radio' ? (
-        <Radio size={iconPx} color="rgba(255,255,255,0.85)" strokeWidth={1.8} />
-      ) : kind === 'podcast' ? (
-        <Podcast size={iconPx} color="rgba(255,255,255,0.85)" strokeWidth={1.8} />
-      ) : (
-        <Disc3 size={iconPx} color="rgba(255,255,255,0.82)" strokeWidth={1.6} />
-      )}
+      <img
+        src={defaultSrc}
+        alt=""
+        loading="lazy"
+        style={{
+          position: 'absolute',
+          inset: 0,
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover'
+        }}
+      />
 
       {showImg && (
         <img
@@ -175,6 +201,30 @@ export function CoverArt({
             objectFit: 'cover'
           }}
         />
+      )}
+
+      {!showImg && (kind === 'radio' || kind === 'podcast') && (
+        <div
+          style={{
+            position: 'absolute',
+            right: 5,
+            bottom: 5,
+            width: 20,
+            height: 20,
+            borderRadius: 999,
+            background: 'rgba(15, 18, 24, 0.56)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}
+        >
+          {kind === 'radio' ? (
+            <Radio size={11} color="#fff" strokeWidth={2} />
+          ) : (
+            <Podcast size={11} color="#fff" strokeWidth={2} />
+          )}
+        </div>
       )}
     </div>
   );

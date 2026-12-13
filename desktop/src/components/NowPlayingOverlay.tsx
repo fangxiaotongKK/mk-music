@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import type { LyricLine, PlayMode, Track } from '../../shared/types';
 import { formatTime } from '../utils/audioEngine';
-import { CoverArt, LuminousProgressBar, LyricBadgeIcon } from './IconsAndArt';
+import { CoverArt, getDefaultCoverArt, LuminousProgressBar, LyricBadgeIcon } from './IconsAndArt';
 
 export function NowPlayingOverlay({
   open,
@@ -172,25 +172,23 @@ export function NowPlayingOverlay({
       }}
     >
       {/* Full-bleed deeply immersive blurred cover + cover-extracted ambient aura backdrop */}
-      {activeTrack.artworkUri && (
-        <img
-          src={activeTrack.artworkUri}
-          alt=""
-          style={{
-            position: 'absolute',
-            inset: -60,
-            width: 'calc(100% + 120px)',
-            height: 'calc(100% + 120px)',
-            objectFit: 'cover',
-            filter: isDark
-              ? 'blur(72px) saturate(170%) brightness(0.54)'
-              : 'blur(76px) saturate(165%) brightness(1.08)',
-            opacity: isDark ? 0.88 : 0.48,
-            transform: 'scale(1.16)',
-            pointerEvents: 'none'
-          }}
-        />
-      )}
+      <img
+        src={activeTrack.artworkUri || getDefaultCoverArt(activeTrack.id + activeTrack.title).src}
+        alt=""
+        style={{
+          position: 'absolute',
+          inset: -60,
+          width: 'calc(100% + 120px)',
+          height: 'calc(100% + 120px)',
+          objectFit: 'cover',
+          filter: isDark
+            ? 'blur(72px) saturate(170%) brightness(0.54)'
+            : 'blur(76px) saturate(165%) brightness(1.08)',
+          opacity: isDark ? 0.88 : 0.48,
+          transform: 'scale(1.16)',
+          pointerEvents: 'none'
+        }}
+      />
       <div
         style={{
           position: 'absolute',

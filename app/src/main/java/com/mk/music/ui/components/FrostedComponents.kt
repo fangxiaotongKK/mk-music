@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -42,12 +43,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.mk.music.R
 import com.mk.music.ui.theme.LocalMkColors
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -288,8 +291,9 @@ fun ElasticWormPagerIndicator(
 }
 
 /**
- * Editorial artwork renderer with 8 curated Morandi acoustic vector fallback covers
- * (razor-sharp from 42dp thumbnails to 1080px full-bleed Now Playing) + optional Palette/size callbacks.
+ * Editorial artwork renderer backed by 12 curated high-aesthetic default cover artworks
+ * (anime, landscapes, portraits, neon night, pastel ocean, cozy lo-fi, aurora, vintage vinyl, etc.)
+ * with exact per-cover palette sync for progress bars & ambient glow.
  */
 @Composable
 fun ArtworkImage(
@@ -301,27 +305,38 @@ fun ArtworkImage(
     onImageDimensions: ((Int, Int) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val styleIndex = remember(fallbackSeed) { abs(fallbackSeed.hashCode()) % editorialCoverThemes.size }
-    val theme = editorialCoverThemes[styleIndex]
+    val coverIdx = remember(fallbackSeed) { abs(fallbackSeed.hashCode()) % defaultCoverPresets.size }
+    val preset = defaultCoverPresets[coverIdx]
     val fallbackPair = remember(fallbackSeed, gradientOverride) {
-        gradientOverride ?: (theme.base to theme.mid)
+        gradientOverride ?: (preset.primary to preset.secondary)
     }
 
     // Whenever artwork is missing, immediately sync ambient & progress colors to this exact default cover's tone!
     androidx.compose.runtime.LaunchedEffect(artworkUri, fallbackSeed) {
-        if (artworkUri.isNullOrBlank() && onPaletteExtracted != null) {
-            onPaletteExtracted(theme.mid, theme.base)
+        if (artworkUri.isNullOrBlank()) {
+            onPaletteExtracted?.invoke(fallbackPair.first, fallbackPair.second)
+            onImageDimensions?.invoke(512, 512)
         }
     }
 
     Box(modifier = modifier) {
-        // 8 Distinct Gallery-Grade Morandi Acoustic Vector Covers (shown when cover is missing or loading)
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawEditorialDefaultCover(
-                styleIndex = styleIndex,
-                base = fallbackPair.first,
-                mid = fallbackPair.second,
-                glow = theme.glow
+        if (gradientOverride != null) {
+            val styleIndex = remember(fallbackSeed) { abs(fallbackSeed.hashCode()) % editorialCoverThemes.size }
+            val theme = editorialCoverThemes[styleIndex]
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawEditorialDefaultCover(
+                    styleIndex = styleIndex,
+                    base = gradientOverride.first,
+                    mid = gradientOverride.second,
+                    glow = theme.glow
+                )
+            }
+        } else {
+            Image(
+                painter = painterResource(id = preset.drawableRes),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
             )
         }
 
@@ -336,7 +351,8 @@ fun ArtworkImage(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
                 onError = {
-                    onPaletteExtracted?.invoke(theme.mid, theme.base)
+                    onPaletteExtracted?.invoke(fallbackPair.first, fallbackPair.second)
+                    onImageDimensions?.invoke(512, 512)
                 },
                 onSuccess = { success ->
                     val drawable = success.result.drawable
@@ -366,6 +382,31 @@ fun ArtworkImage(
         }
     }
 }
+
+private data class DefaultCoverPreset(
+    val drawableRes: Int,
+    val primary: Color,
+    val secondary: Color
+)
+
+/**
+ * 12 Curated high-aesthetic default covers spanning anime, portraits, scenic landscapes, neon night,
+ * pastel seascapes, cozy lo-fi, aurora, and vintage film — each paired with its calibrated ambient palette.
+ */
+private val defaultCoverPresets = listOf(
+    DefaultCoverPreset(R.drawable.default_cover_01, Color(0xFFE0966C), Color(0xFF5C6994)), // 二次元天台日落
+    DefaultCoverPreset(R.drawable.default_cover_02, Color(0xFF3E7C85), Color(0xFF8CAEB5)), // 晨雾雪山湖泊
+    DefaultCoverPreset(R.drawable.default_cover_03, Color(0xFFB85A9E), Color(0xFF3B7A9E)), // 赛博雨夜霓虹
+    DefaultCoverPreset(R.drawable.default_cover_04, Color(0xFFD49EA8), Color(0xFF9C92B2)), // 粉紫暮色海面
+    DefaultCoverPreset(R.drawable.default_cover_05, Color(0xFFC69754), Color(0xFF7F8654)), // 逆光暖阳人像
+    DefaultCoverPreset(R.drawable.default_cover_06, Color(0xFFC89452), Color(0xFF3D5B5C)), // 雨夜黑胶窗台
+    DefaultCoverPreset(R.drawable.default_cover_07, Color(0xFFC76B38), Color(0xFF7A4C2E)), // 秋日红枫林路
+    DefaultCoverPreset(R.drawable.default_cover_08, Color(0xFF6B78B4), Color(0xFF3B4268)), // 星空月影盐湖
+    DefaultCoverPreset(R.drawable.default_cover_09, Color(0xFFA88B68), Color(0xFF7E8F78)), // 晨光复古黑胶
+    DefaultCoverPreset(R.drawable.default_cover_10, Color(0xFF5EA8D0), Color(0xFFE2A8BC)), // 樱花海滨站台
+    DefaultCoverPreset(R.drawable.default_cover_11, Color(0xFF4AB890), Color(0xFF315266)), // 北欧极光木屋
+    DefaultCoverPreset(R.drawable.default_cover_12, Color(0xFF4E9EA8), Color(0xFFC89B66))  // 胶片夏日海岸
+)
 
 private data class EditorialCoverTheme(
     val base: Color,
@@ -753,8 +794,8 @@ fun RadioCardArtBackdrop(
 }
 
 fun deterministicArtPalette(seed: String): Pair<Color, Color> {
-    val t = editorialCoverThemes[abs(seed.hashCode()) % editorialCoverThemes.size]
-    return t.mid to t.base
+    val preset = defaultCoverPresets[abs(seed.hashCode()) % defaultCoverPresets.size]
+    return preset.primary to preset.secondary
 }
 
 /**

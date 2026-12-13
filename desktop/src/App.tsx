@@ -48,7 +48,7 @@ import {
   findActiveLyricIndex,
   formatTime
 } from './utils/audioEngine';
-import { CoverArt, LuminousProgressBar, LyricBadgeIcon, MkBrandLockup, VolumeSlider } from './components/IconsAndArt';
+import { CoverArt, getDefaultCoverArt, LuminousProgressBar, LyricBadgeIcon, MkBrandLockup, VolumeSlider } from './components/IconsAndArt';
 import { DesktopLyricsView } from './components/DesktopLyricsView';
 import { NowPlayingOverlay } from './components/NowPlayingOverlay';
 import { LibrarySpace, MusicSpace, RadioSpace } from './components/SpaceViews';
@@ -178,18 +178,24 @@ function MainDesktopApp() {
 
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
 
-  // Keep cover-extracted luminous accent colors synced even on cold-start restore or delayed HD cover fetch!
+  // Keep cover-extracted luminous accent colors synced even on cold-start restore or default curated covers!
   useEffect(() => {
     let alive = true;
     const uri = currentTrack?.artworkUri ?? null;
-    if (!uri) return;
+    if (!uri) {
+      if (currentTrack) {
+        const def = getDefaultCoverArt(currentTrack.id + currentTrack.title);
+        setAccentColors([def.primary, def.secondary]);
+      }
+      return;
+    }
     extractCoverColors(uri).then((pair) => {
       if (alive) setAccentColors(pair);
     });
     return () => {
       alive = false;
     };
-  }, [currentTrack?.artworkUri]);
+  }, [currentTrack?.id, currentTrack?.title, currentTrack?.artworkUri]);
   const activeLyricIndex = useMemo(() => findActiveLyricIndex(lyrics, positionMs), [lyrics, positionMs]);
   const favoriteSet = useMemo(() => new Set(store.favoriteIds), [store.favoriteIds]);
   const favoriteRadioSet = useMemo(() => new Set(store.favoriteRadioIds), [store.favoriteRadioIds]);

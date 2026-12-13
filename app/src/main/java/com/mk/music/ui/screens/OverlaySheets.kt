@@ -2904,10 +2904,15 @@ private fun PlaylistsSheetBody(
                         elevation = 0.dp
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            ArtworkImage(
+                                artworkUri = null,
+                                fallbackSeed = pl.id + pl.name,
+                                modifier = Modifier.size(46.dp).clip(RoundedCornerShape(13.dp))
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(pl.name, color = colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Spacer(modifier = Modifier.height(2.dp))
@@ -2991,10 +2996,15 @@ private fun AddToPlaylistSheetBody(
                         elevation = 0.dp
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            ArtworkImage(
+                                artworkUri = null,
+                                fallbackSeed = pl.id + pl.name,
+                                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(pl.name, color = colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("${pl.trackIds.size} 首", color = colors.textMuted, fontSize = 11.5.sp)
@@ -3034,48 +3044,79 @@ private fun SwipeRevealTrackRow(
     actionKind: SwipeActionKind,
     onRevealChanged: (String?) -> Unit,
     onActionClick: () -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable (isRevealed: Boolean, onCloseReveal: () -> Unit) -> Unit
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val revealWidthPx = with(density) { 74.dp.toPx() }
-    val offsetX = remember(itemKey) { Animatable(0f) }
+    val rightOverscrollMaxPx = with(density) { 22.dp.toPx() }
+    val leftOverscrollMaxPx = revealWidthPx * 1.48f
+    val pillSlideInPx = with(density) { 18.dp.toPx() }
 
+    val offsetX = remember(itemKey) { Animatable(0f) }
+    val rowAlpha = remember(itemKey) { Animatable(1f) }
+    var isDragging by remember(itemKey) { mutableStateOf(false) }
+    var isClosingBySelf by remember(itemKey) { mutableStateOf(false) }
+    var isActionExiting by remember(itemKey) { mutableStateOf(false) }
+
+    // Only auto-close when ANOTHER row takes focus; never cancel our own velocity-driven right-swipe spring!
     LaunchedEffect(revealedKey) {
-        if (revealedKey != itemKey && offsetX.value != 0f) {
+        if (revealedKey != itemKey && !isDragging && !isClosingBySelf && !isActionExiting && offsetX.value != 0f) {
             offsetX.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = 480f)
+                animationSpec = spring(dampingRatio = 0.62f, stiffness = 360f)
             )
         }
     }
 
-    val closeSelf: () -> Unit = {
+    val closeSelfWithVelocity: (Float) -> Unit = { velocity ->
+        isClosingBySelf = true
         if (revealedKey == itemKey) onRevealChanged(null)
         scope.launch {
-            offsetX.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = 480f)
-            )
+            try {
+                offsetX.animateTo(
+                    targetValue = 0f,
+                    initialVelocity = velocity.coerceIn(-1200f, 3600f),
+                    animationSpec = spring(dampingRatio = 0.60f, stiffness = 360f)
+                )
+            } finally {
+                isClosingBySelf = false
+            }
         }
     }
 
     val dragState = rememberDraggableState { delta ->
-        if (delta < 0f && revealedKey != itemKey) {
+        if (isActionExiting) return@rememberDraggableState
+        if (delta < -1f && revealedKey != itemKey) {
             onRevealChanged(itemKey)
         }
-        val next = (offsetX.value + delta).coerceIn(-revealWidthPx * 1.15f, 0f)
+        val cur = offsetX.value
+        val dampedDelta = when {
+            cur < -revealWidthPx && delta < 0f -> {
+                val excess = ((-cur - revealWidthPx) / (leftOverscrollMaxPx - revealWidthPx)).coerceIn(0f, 1f)
+                delta * (0.34f * (1f - excess * 0.72f))
+            }
+            cur > 0f && delta > 0f -> {
+                val excess = (cur / rightOverscrollMaxPx).coerceIn(0f, 1f)
+                delta * (0.28f * (1f - excess * 0.75f))
+            }
+            else -> delta
+        }
+        val next = (cur + dampedDelta).coerceIn(-leftOverscrollMaxPx, rightOverscrollMaxPx)
         scope.launch { offsetX.snapTo(next) }
     }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .graphicsLayer { alpha = rowAlpha.value }
     ) {
-        // Revealed right-side action button (Delete or Unfavorite Heart)
-        val revealProgress = (-offsetX.value / revealWidthPx).coerceIn(0f, 1f)
-        if (revealProgress > 0.02f) {
+        // Revealed right-side action button with Q-elastic pop & over-pull squash-and-stretch
+        val rawProgress = -offsetX.value / revealWidthPx
+        val clamped = rawProgress.coerceIn(0f, 1f)
+        val overPull = (rawProgress - 1f).coerceIn(0f, 0.5f)
+        if (clamped > 0.015f) {
             val pillBg = if (actionKind == SwipeActionKind.UNFAVORITE) Color(0xFFEB576C) else Color(0xFFE5484D)
             val iconVec = if (actionKind == SwipeActionKind.UNFAVORITE) Icons.Rounded.Favorite else Icons.Rounded.DeleteOutline
             val desc = if (actionKind == SwipeActionKind.UNFAVORITE) "取消收藏" else "删除"
@@ -3085,17 +3126,30 @@ private fun SwipeRevealTrackRow(
                     .padding(end = 6.dp)
                     .size(width = 60.dp, height = 46.dp)
                     .graphicsLayer {
-                        val s = 0.72f + 0.28f * revealProgress
-                        scaleX = s
-                        scaleY = s
-                        alpha = (revealProgress * 1.4f).coerceIn(0f, 1f)
+                        translationX = (1f - clamped) * pillSlideInPx
+                        scaleX = 0.58f + 0.42f * clamped + overPull * 0.16f
+                        scaleY = 0.68f + 0.32f * clamped - overPull * 0.06f
+                        alpha = (clamped * 1.45f).coerceIn(0f, 1f)
                     }
                     .clip(RoundedCornerShape(15.dp))
                     .background(pillBg)
-                    .bouncyClickable(pressedScale = 0.88f) {
-                        onRevealChanged(null)
-                        scope.launch { offsetX.snapTo(0f) }
-                        onActionClick()
+                    .bouncyClickable(pressedScale = 0.86f) {
+                        if (isActionExiting) return@bouncyClickable
+                        isActionExiting = true
+                        scope.launch {
+                            launch {
+                                offsetX.animateTo(
+                                    targetValue = -revealWidthPx * 2.4f,
+                                    animationSpec = tween(durationMillis = 150)
+                                )
+                            }
+                            rowAlpha.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(durationMillis = 140)
+                            )
+                            onRevealChanged(null)
+                            onActionClick()
+                        }
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -3108,7 +3162,7 @@ private fun SwipeRevealTrackRow(
             }
         }
 
-        // Foreground track row sliding smoothly with horizontal drag
+        // Foreground track row sliding smoothly with momentum-preserving Q-bounce spring
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3116,23 +3170,36 @@ private fun SwipeRevealTrackRow(
                 .draggable(
                     state = dragState,
                     orientation = Orientation.Horizontal,
+                    onDragStarted = {
+                        isDragging = true
+                        isClosingBySelf = false
+                        scope.launch { offsetX.stop() }
+                    },
                     onDragStopped = { velocity ->
-                        val open = (-offsetX.value > revealWidthPx * 0.42f || velocity < -420f) && velocity < 300f
+                        isDragging = false
+                        if (isActionExiting) return@draggable
+                        val open = when {
+                            velocity > 240f -> false
+                            velocity < -320f -> true
+                            else -> -offsetX.value > revealWidthPx * 0.38f
+                        }
                         if (open) {
+                            isClosingBySelf = false
                             onRevealChanged(itemKey)
                             scope.launch {
                                 offsetX.animateTo(
                                     targetValue = -revealWidthPx,
-                                    animationSpec = spring(dampingRatio = 0.80f, stiffness = 460f)
+                                    initialVelocity = velocity.coerceIn(-2800f, 1200f),
+                                    animationSpec = spring(dampingRatio = 0.58f, stiffness = 350f)
                                 )
                             }
                         } else {
-                            closeSelf()
+                            closeSelfWithVelocity(velocity)
                         }
                     }
                 )
         ) {
-            content(revealedKey == itemKey && offsetX.value < -8f, closeSelf)
+            content(revealedKey == itemKey && offsetX.value < -8f) { closeSelfWithVelocity(0f) }
         }
     }
 }
@@ -3233,13 +3300,27 @@ private fun TrackListSheetBody(
                     Text("列表为空", color = colors.textMuted, fontSize = 13.sp)
                 }
             } else {
+                // Stable duplicate-safe keys so deleting/unfavoriting an item smoothly Q-slides remaining items up!
+                val stableRowKeys = remember(tracks) {
+                    val seen = HashMap<String, Int>(tracks.size)
+                    tracks.map { track ->
+                        val occ = seen[track.id] ?: 0
+                        seen[track.id] = occ + 1
+                        "tl_${track.id}_#$occ"
+                    }
+                }
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                itemsIndexed(tracks, key = { idx, t -> "tl_${t.id}_$idx" }) { idx, t ->
-                    val rowKey = "tl_${t.id}_$idx"
+                itemsIndexed(tracks, key = { idx, _ -> stableRowKeys[idx] }) { idx, t ->
+                    val rowKey = stableRowKeys[idx]
                     val isCurrent = t.id == currentId
+                    val itemAnimModifier = Modifier.animateItem(
+                        fadeInSpec = tween(200),
+                        fadeOutSpec = tween(150),
+                        placementSpec = spring(dampingRatio = 0.68f, stiffness = 380f)
+                    )
                     val rowContent: @Composable (Boolean, () -> Unit) -> Unit = { isRevealed, closeReveal ->
                         Row(
                             modifier = Modifier
@@ -3317,10 +3398,13 @@ private fun TrackListSheetBody(
                             actionKind = swipeActionKind,
                             onRevealChanged = { revealedRowKey = it },
                             onActionClick = { onSwipeAction(t) },
+                            modifier = itemAnimModifier,
                             content = rowContent
                         )
                     } else {
-                        rowContent(false) {}
+                        Box(modifier = itemAnimModifier) {
+                            rowContent(false) {}
+                        }
                     }
                 }
             }

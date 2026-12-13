@@ -1,6 +1,6 @@
 {
   "name": "mk-music-desktop",
-  "version": "1.1.0",
+  "version": "1.1.2",
   "description": "MK音乐桌面版 · 极简无边框磨砂音乐与国内电台播放器",
   "main": "dist-electron/main.cjs",
   "author": "MK",
@@ -38,7 +38,7 @@
     "appId": "com.mk.music.desktop",
     "productName": "MK音乐",
     "directories": {
-      "output": "release/v1.1.0"
+      "output": "release/v1.1.2"
     },
     "afterPack": "scripts/afterPack.cjs",
     "asarUnpack": [
@@ -51,6 +51,7 @@
       "package.json"
     ],
     "win": {
+      "signAndEditExecutable": false,
       "target": [
         {
           "target": "nsis",
