@@ -1219,6 +1219,7 @@ export function LibrarySpace({
   localTracks,
   isScanning,
   currentPlayingId,
+  favoriteIds,
   onOpenFavorites,
   onOpenHistory,
   onOpenUserPlaylist,
@@ -1229,6 +1230,7 @@ export function LibrarySpace({
   onRescanLocal,
   onReplaceLocalQueue,
   onPlayTrack,
+  onToggleFavorite,
   onEnqueueTrack,
   onAddTrackToPlaylist
 }: {
@@ -1239,6 +1241,7 @@ export function LibrarySpace({
   localTracks: Track[];
   isScanning: boolean;
   currentPlayingId: string | null;
+  favoriteIds: Set<string>;
   onOpenFavorites: () => void;
   onOpenHistory: () => void;
   onOpenUserPlaylist: (pl: UserPlaylist) => void;
@@ -1249,6 +1252,7 @@ export function LibrarySpace({
   onRescanLocal: () => void;
   onReplaceLocalQueue: (tracks: Track[]) => void;
   onPlayTrack: (t: Track) => void;
+  onToggleFavorite: (t: Track) => void;
   onEnqueueTrack: (t: Track) => void;
   onAddTrackToPlaylist: (t: Track) => void;
 }) {
@@ -1533,21 +1537,21 @@ export function LibrarySpace({
             点击右上角文件夹图标添加电脑音乐目录（支持 FLAC / MP3 / M4A / WAV / 同名 .lrc 歌词）
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             {localTracks.map((t) => {
               const playing = currentPlayingId === t.id;
+              const isFav = favoriteIds.has(t.id);
               return (
                 <div
                   key={t.id}
                   onClick={() => onPlayTrack(t)}
-                  className="frosted card-interactive"
+                  className={`list-row ${playing ? 'is-active' : ''}`}
                   style={{
-                    borderRadius: 16,
+                    borderRadius: 14,
                     padding: '9px 12px',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 12,
-                    background: playing ? 'var(--glass-elevated)' : undefined
+                    gap: 10
                   }}
                 >
                   <CoverArt src={t.artworkUri} seed={t.id + t.title} size={42} radius={11} />
@@ -1559,26 +1563,39 @@ export function LibrarySpace({
                       {t.artist} {t.album ? `· ${t.album}` : ''}
                     </div>
                   </div>
-                  <span style={{ fontSize: 11.5, color: 'var(--text-soft)' }}>{formatTime(t.durationMs)}</span>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-soft)', flexShrink: 0 }}>
+                    {formatTime(t.durationMs)}
+                  </span>
                   <button
-                    className="icon-btn"
+                    className={`icon-btn btn-heart ${isFav ? 'is-fav' : ''}`}
+                    title={isFav ? '取消红心收藏' : '红心收藏'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleFavorite(t);
+                    }}
+                    style={{ width: 30, height: 30, color: isFav ? 'var(--heart)' : 'var(--text-muted)', flexShrink: 0 }}
+                  >
+                    <Heart size={15} fill={isFav ? 'var(--heart)' : 'none'} />
+                  </button>
+                  <button
+                    className="icon-btn btn-lift"
                     title="加入当前播放列表（不立即播放）"
                     onClick={(e) => {
                       e.stopPropagation();
                       onEnqueueTrack(t);
                     }}
-                    style={{ width: 30, height: 30, color: 'var(--text-muted)' }}
+                    style={{ width: 30, height: 30, color: 'var(--text-muted)', flexShrink: 0 }}
                   >
                     <Plus size={16} />
                   </button>
                   <button
-                    className="icon-btn"
+                    className="icon-btn btn-lift"
                     title="添加到我的歌单"
                     onClick={(e) => {
                       e.stopPropagation();
                       onAddTrackToPlaylist(t);
                     }}
-                    style={{ width: 30, height: 30, color: 'var(--text-muted)' }}
+                    style={{ width: 30, height: 30, color: 'var(--text-muted)', flexShrink: 0 }}
                   >
                     <ListPlus size={15} />
                   </button>

@@ -738,6 +738,71 @@ class PlayerController(private val context: Context) {
         }
     }
 
+    fun removeTrackFromQueue(trackId: String): Boolean {
+        val curState = _state.value
+        val queue = curState.queue
+        val removeIdx = queue.indexOfFirst { it.id == trackId }
+        if (removeIdx < 0) return false
+
+        val updated = queue.toMutableList().apply { removeAt(removeIdx) }
+        if (updated.isEmpty()) {
+            clearQueue()
+            return true
+        }
+
+        val curIdx = curState.currentIndex
+        val wasPlaying = curState.isPlaying || controller?.isPlaying == true
+        when {
+            removeIdx < curIdx -> {
+                val nextCurIdx = (curIdx - 1).coerceAtLeast(0)
+                _state.update { it.copy(queue = updated, currentIndex = nextCurIdx) }
+                onSessionChanged?.invoke()
+            }
+            removeIdx == curIdx -> {
+                val nextCurIdx = removeIdx.coerceAtMost(updated.lastIndex)
+                val nextTrack = updated[nextCurIdx]
+                resolveJob?.cancel()
+                prefetchJob?.cancel()
+                _state.update {
+                    it.copy(
+                        queue = updated,
+                        currentIndex = nextCurIdx,
+                        currentTrack = nextTrack,
+                        positionMs = 0L,
+                        durationMs = nextTrack.durationMs,
+                        lyrics = emptyList(),
+                        activeLyricIndex = -1
+                    )
+                }
+                if (wasPlaying) {
+                    playIndexInternal(nextCurIdx, startPositionMs = 0L, userInitiated = true)
+                } else {
+                    isSwitchingTrack = true
+                    controller?.pause()
+                    controller?.clearMediaItems()
+                    _state.update { it.copy(isPlaying = false, isBuffering = false) }
+                    onSessionChanged?.invoke()
+                }
+            }
+            else -> {
+                _state.update { it.copy(queue = updated) }
+                if (removeIdx == curIdx + 1) {
+                    prefetchJob?.cancel()
+                    controller?.let { mc ->
+                        runCatching {
+                            while (mc.mediaItemCount > mc.currentMediaItemIndex + 1) {
+                                mc.removeMediaItem(mc.mediaItemCount - 1)
+                            }
+                        }
+                    }
+                    prefetchNext(curIdx)
+                }
+                onSessionChanged?.invoke()
+            }
+        }
+        return true
+    }
+
     fun clearQueue() {
         resolveJob?.cancel()
         prefetchJob?.cancel()

@@ -16,7 +16,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +53,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
@@ -169,6 +173,9 @@ fun OverlaySheetStackContainer(
     playback: SheetPlaybackSnapshot,
     favoriteTracks: List<Track>,
     historyTracks: List<Track>,
+    onToggleFavorite: (Track) -> Unit,
+    onRemoveFromQueue: (String) -> Unit,
+    onRemoveFromHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
     onDismiss: () -> Unit,
     onOpenSheet: (ActiveSheet) -> Unit,
@@ -262,6 +269,9 @@ fun OverlaySheetStackContainer(
                         playback = playback,
                         favoriteTracks = favoriteTracks,
                         historyTracks = historyTracks,
+                        onToggleFavorite = onToggleFavorite,
+                        onRemoveFromQueue = onRemoveFromQueue,
+                        onRemoveFromHistory = onRemoveFromHistory,
                         onClearHistory = onClearHistory,
                         onDismiss = onDismiss,
                         onOpenSheet = onOpenSheet,
@@ -545,6 +555,9 @@ private fun SheetContentRouter(
     playback: SheetPlaybackSnapshot,
     favoriteTracks: List<Track>,
     historyTracks: List<Track>,
+    onToggleFavorite: (Track) -> Unit,
+    onRemoveFromQueue: (String) -> Unit,
+    onRemoveFromHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
     onDismiss: () -> Unit,
     onOpenSheet: (ActiveSheet) -> Unit,
@@ -667,6 +680,8 @@ private fun SheetContentRouter(
                     isLoading = false,
                     onClearAction = if (playback.queue.isNotEmpty()) onClearQueue else null,
                     onAddToUserPlaylist = { t -> onOpenSheet(ActiveSheet.AddToPlaylist(t)) },
+                    swipeActionKind = SwipeActionKind.DELETE,
+                    onSwipeAction = { t -> onRemoveFromQueue(t.id) },
                     onPlayTrack = { t ->
                         onPlayTrack(t, playback.queue)
                         onDismiss()
@@ -683,6 +698,8 @@ private fun SheetContentRouter(
                     } else null,
                     onAddToUserPlaylist = { t -> onOpenSheet(ActiveSheet.AddToPlaylist(t)) },
                     onEnqueueWithoutPlaying = onEnqueueWithoutPlaying,
+                    swipeActionKind = SwipeActionKind.UNFAVORITE,
+                    onSwipeAction = { t -> onToggleFavorite(t) },
                     onPlayTrack = { t -> onAddToQueueAndPlay(t) }
                 )
 
@@ -697,6 +714,8 @@ private fun SheetContentRouter(
                     onClearAction = if (historyTracks.isNotEmpty()) onClearHistory else null,
                     onAddToUserPlaylist = { t -> onOpenSheet(ActiveSheet.AddToPlaylist(t)) },
                     onEnqueueWithoutPlaying = onEnqueueWithoutPlaying,
+                    swipeActionKind = SwipeActionKind.DELETE,
+                    onSwipeAction = { t -> onRemoveFromHistory(t.id) },
                     onPlayTrack = { t -> onAddToQueueAndPlay(t) }
                 )
 
@@ -726,7 +745,8 @@ private fun SheetContentRouter(
                             { onReplaceQueue(plTracks) }
                         } else null,
                         onEnqueueWithoutPlaying = onEnqueueWithoutPlaying,
-                        onRemoveTrack = { t -> onRemoveTrackFromPlaylist(activeContent.playlistId, t.id) },
+                        swipeActionKind = SwipeActionKind.DELETE,
+                        onSwipeAction = { t -> onRemoveTrackFromPlaylist(activeContent.playlistId, t.id) },
                         onPlayTrack = { t -> onAddToQueueAndPlay(t) }
                     )
                 }
@@ -3002,6 +3022,121 @@ private fun AddToPlaylistSheetBody(
     }
 }
 
+private enum class SwipeActionKind {
+    DELETE,
+    UNFAVORITE
+}
+
+@Composable
+private fun SwipeRevealTrackRow(
+    itemKey: String,
+    revealedKey: String?,
+    actionKind: SwipeActionKind,
+    onRevealChanged: (String?) -> Unit,
+    onActionClick: () -> Unit,
+    content: @Composable (isRevealed: Boolean, onCloseReveal: () -> Unit) -> Unit
+) {
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val revealWidthPx = with(density) { 74.dp.toPx() }
+    val offsetX = remember(itemKey) { Animatable(0f) }
+
+    LaunchedEffect(revealedKey) {
+        if (revealedKey != itemKey && offsetX.value != 0f) {
+            offsetX.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = 480f)
+            )
+        }
+    }
+
+    val closeSelf: () -> Unit = {
+        if (revealedKey == itemKey) onRevealChanged(null)
+        scope.launch {
+            offsetX.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = 480f)
+            )
+        }
+    }
+
+    val dragState = rememberDraggableState { delta ->
+        if (delta < 0f && revealedKey != itemKey) {
+            onRevealChanged(itemKey)
+        }
+        val next = (offsetX.value + delta).coerceIn(-revealWidthPx * 1.15f, 0f)
+        scope.launch { offsetX.snapTo(next) }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+    ) {
+        // Revealed right-side action button (Delete or Unfavorite Heart)
+        val revealProgress = (-offsetX.value / revealWidthPx).coerceIn(0f, 1f)
+        if (revealProgress > 0.02f) {
+            val pillBg = if (actionKind == SwipeActionKind.UNFAVORITE) Color(0xFFEB576C) else Color(0xFFE5484D)
+            val iconVec = if (actionKind == SwipeActionKind.UNFAVORITE) Icons.Rounded.Favorite else Icons.Rounded.DeleteOutline
+            val desc = if (actionKind == SwipeActionKind.UNFAVORITE) "取消收藏" else "删除"
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 6.dp)
+                    .size(width = 60.dp, height = 46.dp)
+                    .graphicsLayer {
+                        val s = 0.72f + 0.28f * revealProgress
+                        scaleX = s
+                        scaleY = s
+                        alpha = (revealProgress * 1.4f).coerceIn(0f, 1f)
+                    }
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(pillBg)
+                    .bouncyClickable(pressedScale = 0.88f) {
+                        onRevealChanged(null)
+                        scope.launch { offsetX.snapTo(0f) }
+                        onActionClick()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = iconVec,
+                    contentDescription = desc,
+                    tint = Color.White,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+
+        // Foreground track row sliding smoothly with horizontal drag
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationX = offsetX.value }
+                .draggable(
+                    state = dragState,
+                    orientation = Orientation.Horizontal,
+                    onDragStopped = { velocity ->
+                        val open = (-offsetX.value > revealWidthPx * 0.42f || velocity < -420f) && velocity < 300f
+                        if (open) {
+                            onRevealChanged(itemKey)
+                            scope.launch {
+                                offsetX.animateTo(
+                                    targetValue = -revealWidthPx,
+                                    animationSpec = spring(dampingRatio = 0.80f, stiffness = 460f)
+                                )
+                            }
+                        } else {
+                            closeSelf()
+                        }
+                    }
+                )
+        ) {
+            content(revealedKey == itemKey && offsetX.value < -8f, closeSelf)
+        }
+    }
+}
+
 @Composable
 private fun TrackListSheetBody(
     title: String,
@@ -3012,10 +3147,13 @@ private fun TrackListSheetBody(
     onClearAction: (() -> Unit)? = null,
     onAddToUserPlaylist: ((Track) -> Unit)? = null,
     onEnqueueWithoutPlaying: ((Track) -> Unit)? = null,
-    onRemoveTrack: ((Track) -> Unit)? = null,
+    swipeActionKind: SwipeActionKind? = null,
+    onSwipeAction: ((Track) -> Unit)? = null,
     onPlayTrack: (Track) -> Unit
 ) {
     val colors = LocalMkColors.current
+    var revealedRowKey by remember(title) { mutableStateOf<String?>(null) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -3073,7 +3211,7 @@ private fun TrackListSheetBody(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteSweep,
-                        contentDescription = "清空播放列表",
+                        contentDescription = "清空列表",
                         tint = colors.textPrimary,
                         modifier = Modifier.size(19.dp)
                     )
@@ -3099,83 +3237,90 @@ private fun TrackListSheetBody(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                itemsIndexed(tracks, key = { idx, t -> "tl_${t.id}_$idx" }) { _, t ->
+                itemsIndexed(tracks, key = { idx, t -> "tl_${t.id}_$idx" }) { idx, t ->
+                    val rowKey = "tl_${t.id}_$idx"
                     val isCurrent = t.id == currentId
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(if (isCurrent) colors.glassElevated else Color.Transparent)
-                            .bouncyClickable(pressedScale = 0.98f) { onPlayTrack(t) }
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        ArtworkImage(
-                            artworkUri = t.artworkUri,
-                            fallbackSeed = t.title,
-                            modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
+                    val rowContent: @Composable (Boolean, () -> Unit) -> Unit = { isRevealed, closeReveal ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(if (isCurrent) colors.glassElevated else Color.Transparent)
+                                .bouncyClickable(pressedScale = 0.98f) {
+                                    if (isRevealed) {
+                                        closeReveal()
+                                    } else {
+                                        revealedRowKey = null
+                                        onPlayTrack(t)
+                                    }
+                                }
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            ArtworkImage(
+                                artworkUri = t.artworkUri,
+                                fallbackSeed = t.title,
+                                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(t.title, color = colors.textPrimary, fontSize = 14.sp, fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(t.artist, color = colors.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(formatDuration(t.durationMs), color = colors.textSoft, fontSize = 11.sp)
+                            if (onAddToUserPlaylist != null && t.sourceType != TrackSourceType.RADIO_LIVE && t.sourceType != TrackSourceType.PODCAST_RSS) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .bouncyClickable(pressedScale = 0.84f) {
+                                            revealedRowKey = null
+                                            onAddToUserPlaylist(t)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                        contentDescription = "收藏到歌单",
+                                        tint = colors.textMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            if (onEnqueueWithoutPlaying != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.chipInactive)
+                                        .bouncyClickable(pressedScale = 0.84f) {
+                                            revealedRowKey = null
+                                            onEnqueueWithoutPlaying(t)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = "加入播放列表",
+                                        tint = colors.textPrimary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (swipeActionKind != null && onSwipeAction != null) {
+                        SwipeRevealTrackRow(
+                            itemKey = rowKey,
+                            revealedKey = revealedRowKey,
+                            actionKind = swipeActionKind,
+                            onRevealChanged = { revealedRowKey = it },
+                            onActionClick = { onSwipeAction(t) },
+                            content = rowContent
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(t.title, color = colors.textPrimary, fontSize = 14.sp, fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(t.artist, color = colors.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Text(formatDuration(t.durationMs), color = colors.textSoft, fontSize = 11.sp)
-                        if (onAddToUserPlaylist != null && t.sourceType != TrackSourceType.RADIO_LIVE && t.sourceType != TrackSourceType.PODCAST_RSS) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .bouncyClickable(pressedScale = 0.84f) {
-                                        onAddToUserPlaylist(t)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                                    contentDescription = "收藏到歌单",
-                                    tint = colors.textMuted,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        if (onEnqueueWithoutPlaying != null) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.chipInactive)
-                                    .bouncyClickable(pressedScale = 0.84f) {
-                                        onEnqueueWithoutPlaying(t)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = "加入播放列表",
-                                    tint = colors.textPrimary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                        if (onRemoveTrack != null) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .bouncyClickable(pressedScale = 0.84f) {
-                                        onRemoveTrack(t)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "从歌单移出",
-                                    tint = colors.textMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
+                    } else {
+                        rowContent(false) {}
                     }
                 }
             }

@@ -782,117 +782,116 @@ private fun DedicatedLiquidScrubBar(
                     )
                 }
         ) {
-            // Pure GPU Canvas: Straight-edge luminous cover gradient + soft spill glow + gathering starlight motes
+            // Pure GPU Canvas: Comet-tail fade-out gradient + anti-compression fixed span + bright pure-white frontier
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
                 val fillW = (w * shownRatio).coerceIn(0f, w)
                 if (fillW <= 1f) return@Canvas
 
-                val tailColor = gradStops[0]
-                val midColor = gradStops[1]
-                val tipColor = gradStops[2]
+                val deepTail = gradStops[0]
+                val softBody = gradStops[1]
+                val vividFront = gradStops[2]
+                val midColor = lerp(softBody, vividFront, 0.5f)
+                val minTailAlpha = deepTail.alpha
 
-                // 1. Ultra-smooth 7-stop eased horizontal gradient (ZERO banding or abrupt color seam, crisp straight right edge!)
-                val c0 = tailColor
-                val c1 = lerp(tailColor, midColor, 0.25f)
-                val c2 = lerp(tailColor, midColor, 0.58f)
-                val c3 = midColor
-                val c4 = lerp(midColor, tipColor, 0.34f)
-                val c5 = lerp(midColor, tipColor, 0.72f)
-                val c6 = tipColor
+                // 1. Comet-tail optical fade-out gradient anchored to `fillW`:
+                //    - Left/back tail gently deepens & fades into the track (0.08 -> 1.0)
+                //    - Mid-to-front rises smoothly into high-saturation cover hue -> brightest pure-white frontier
+                //    - Fixed minimum span guarantees ZERO compression/banding when progress is short!
+                val minGradSpan = minOf(w, 170.dp.toPx())
+                val gradSpan = maxOf(fillW, minGradSpan)
+                val gradStartX = fillW - gradSpan
+                val whiteZoneFrac = (22.dp.toPx() / gradSpan.coerceAtLeast(1f)).coerceAtMost(0.18f)
+                val stopPositions = floatArrayOf(0.00f, 0.12f, 0.25f, 0.38f, 0.52f, 0.65f, 0.76f, 0.85f, 0.92f, 0.965f, 1.00f)
+                val colorStops = Array(stopPositions.size) { idx ->
+                    val sPos = stopPositions[idx]
+                    var rgb = if (sPos < 0.45f) {
+                        lerp(deepTail.copy(alpha = 1f), softBody, sPos / 0.45f)
+                    } else {
+                        val vividT = ((sPos - 0.45f) / 0.55f).toDouble().let { Math.pow(it, 1.35) }.toFloat()
+                        lerp(softBody, vividFront, vividT)
+                    }
+                    val whiteStart = 1f - whiteZoneFrac * 1.65f
+                    if (sPos > whiteStart) {
+                        val wt = ((sPos - whiteStart) / (1f - whiteStart).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+                        val easedW = Math.pow((wt * wt * (3f - 2f * wt)).toDouble(), 1.35).toFloat()
+                        rgb = lerp(rgb, Color.White, easedW * if (colors.isDark) 0.96f else 0.90f)
+                    }
+                    val alpha = (minTailAlpha + (1f - minTailAlpha) * Math.pow(sPos.toDouble(), 1.38).toFloat())
+                        .coerceIn(0f, 1f)
+                    sPos to rgb.copy(alpha = alpha)
+                }
+
                 drawRect(
                     brush = Brush.horizontalGradient(
-                        0.00f to c0,
-                        0.28f to c1,
-                        0.52f to c2,
-                        0.72f to c3,
-                        0.85f to c4,
-                        0.94f to c5,
-                        1.00f to c6,
-                        startX = 0f,
+                        colorStops = colorStops,
+                        startX = gradStartX,
                         endX = fillW
                     ),
                     topLeft = Offset.Zero,
                     size = Size(fillW, h)
                 )
 
-                // 2. Concentrated inner volumetric bloom gathering smoothly behind the straight leading edge
-                val bloomSpan = (h * 3.0f).coerceAtMost(fillW)
-                if (bloomSpan > 2f) {
+                // 2. Concentrated inner volumetric bloom (fixed natural radius, cleanly clipped to [0, fillW])
+                val bloomRadius = h * 3.0f
+                val bloomLeft = (fillW - bloomRadius).coerceAtLeast(0f)
+                if (fillW - bloomLeft > 2f) {
                     drawRect(
                         brush = Brush.radialGradient(
-                            0.00f to Color.White.copy(alpha = if (colors.isDark) 0.36f else 0.46f),
-                            0.38f to tipColor.copy(alpha = if (colors.isDark) 0.20f else 0.22f),
-                            0.74f to midColor.copy(alpha = if (colors.isDark) 0.08f else 0.08f),
+                            0.00f to Color.White.copy(alpha = if (colors.isDark) 0.56f else 0.58f),
+                            0.28f to Color.White.copy(alpha = if (colors.isDark) 0.24f else 0.24f),
+                            0.58f to vividFront.copy(alpha = if (colors.isDark) 0.22f else 0.18f),
                             1.00f to Color.Transparent,
                             center = Offset(fillW, h * 0.5f),
-                            radius = bloomSpan
+                            radius = bloomRadius
                         ),
-                        topLeft = Offset(fillW - bloomSpan, 0f),
-                        size = Size(bloomSpan, h)
+                        topLeft = Offset(bloomLeft, 0f),
+                        size = Size(fillW - bloomLeft, h)
                     )
                 }
 
-                // 3. Soft exponential forward luminous spill gently illuminating the unplayed track ahead
-                val spillW = (h * 0.95f).coerceAtMost(w - fillW)
-                if (spillW > 1f) {
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            0.00f to tipColor.copy(alpha = if (colors.isDark) 0.30f else 0.24f),
-                            0.28f to midColor.copy(alpha = if (colors.isDark) 0.14f else 0.11f),
-                            0.65f to midColor.copy(alpha = if (colors.isDark) 0.04f else 0.03f),
-                            1.00f to Color.Transparent,
-                            startX = fillW,
-                            endX = fillW + spillW
-                        ),
-                        topLeft = Offset(fillW, 0f),
-                        size = Size(spillW, h)
-                    )
+                // 3. Soft exponential forward luminous spill (dark mode only; light mode stays crisp at the edge!)
+                if (colors.isDark) {
+                    val spillW = (h * 0.95f).coerceAtMost(w - fillW)
+                    if (spillW > 1f) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                0.00f to lerp(vividFront, Color.White, 0.30f).copy(alpha = 0.34f),
+                                0.30f to vividFront.copy(alpha = 0.16f),
+                                0.68f to midColor.copy(alpha = 0.04f),
+                                1.00f to Color.Transparent,
+                                startX = fillW,
+                                endX = fillW + spillW
+                            ),
+                            topLeft = Offset(fillW, 0f),
+                            size = Size(spillW, h)
+                        )
+                    }
                 }
 
-                // 4. Delicate varying-size & varying-depth starlight motes gathering toward the luminous edge
+                // 4. Delicate fine pure-white starlight motes (no colored halo/outline, compact fine dust!)
                 val gatherZone = (h * 3.4f).coerceAtMost(fillW)
                 if (gatherZone > 10f) {
-                    val moteTint = if (colors.isDark) Color.White else tipColor
                     luminousMoteSeeds.forEach { seed ->
-                        // Smooth 0..1 progress as each mote drifts rightward and accelerates gently into the glow
                         val t = (motePhase * seed.speedFactor + seed.phaseOffset) % 1f
                         val easedT = t * t * (3f - 2f * t)
                         val distFromEdge = (1f - easedT) * gatherZone * seed.reachFactor
                         val x = fillW - distFromEdge
                         if (x > 2f && x < fillW - 1f) {
-                            // Subtle vertical float + soft convergence toward center axis as it nears the frontier
                             val converge = 1f - easedT * 0.28f
                             val yNorm = 0.5f + (seed.yCenter - 0.5f) * converge +
                                 sin((t * 2f * PI + seed.phaseOffset * 6f).toDouble()).toFloat() * seed.yDriftAmp
-                            val y = (yNorm * h).coerceIn(h * 0.14f, h * 0.86f)
+                            val y = (yNorm * h).coerceIn(h * 0.16f, h * 0.84f)
 
-                            // Fade in softly from left, brighten as it gathers near the luminous edge, dissolve at edge
                             val fadeIn = (t / 0.22f).coerceIn(0f, 1f)
                             val fadeOut = ((1f - t) / 0.10f).coerceIn(0f, 1f)
                             val proximityBoost = 0.55f + 0.45f * easedT
                             val alpha = (seed.maxAlpha * fadeIn * fadeOut * proximityBoost *
-                                if (colors.isDark) 0.95f else 0.85f).coerceIn(0f, 0.92f)
+                                if (colors.isDark) 0.92f else 0.84f).coerceIn(0f, 0.90f)
 
-                            val rPx = seed.radiusDp.dp.toPx() * (0.78f + 0.30f * easedT)
+                            val rPx = seed.radiusDp.dp.toPx() * 0.58f * (0.76f + 0.28f * easedT)
                             if (alpha > 0.03f) {
-                                // Soft halo around larger motes for true optical bokeh depth
-                                if (seed.radiusDp >= 1.5f) {
-                                    drawCircle(
-                                        brush = Brush.radialGradient(
-                                            colors = listOf(
-                                                moteTint.copy(alpha = alpha * 0.48f),
-                                                Color.Transparent
-                                            ),
-                                            center = Offset(x, y),
-                                            radius = rPx * 2.6f
-                                        ),
-                                        radius = rPx * 2.6f,
-                                        center = Offset(x, y)
-                                    )
-                                }
-                                // Crisp luminous core
                                 drawCircle(
                                     color = Color.White.copy(alpha = alpha),
                                     radius = rPx,
@@ -903,16 +902,19 @@ private fun DedicatedLiquidScrubBar(
                     }
                 }
 
-                // 5. Razor-crisp straight luminous vertical highlight blade at the exact frontier
-                val bladeW = 1.8.dp.toPx()
+                // 5. Thicker, brightest feathered pure-white luminous leading front cap (never squashed!)
+                val capSpan = 6.dp.toPx()
+                val capLeft = (fillW - capSpan).coerceAtLeast(0f)
                 drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.White.copy(alpha = if (colors.isDark) 0.52f else 0.45f),
-                        0.5f to Color.White.copy(alpha = if (colors.isDark) 0.96f else 0.90f),
-                        1.0f to Color.White.copy(alpha = if (colors.isDark) 0.52f else 0.45f)
+                    brush = Brush.horizontalGradient(
+                        0.00f to Color.Transparent,
+                        0.45f to Color.White.copy(alpha = if (colors.isDark) 0.72f else 0.68f),
+                        1.00f to Color.White.copy(alpha = if (colors.isDark) 0.98f else 0.95f),
+                        startX = fillW - capSpan,
+                        endX = fillW
                     ),
-                    topLeft = Offset((fillW - bladeW).coerceAtLeast(0f), 0f),
-                    size = Size(bladeW, h)
+                    topLeft = Offset(capLeft, 0f),
+                    size = Size(fillW - capLeft, h)
                 )
             }
             // Built-in crisp timestamps at edges

@@ -1,11 +1,13 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   CheckCircle2,
   Cloud,
   Download,
   Eye,
   EyeOff,
   FileCode2,
+  Heart,
   ListPlus,
   Loader2,
   LogOut,
@@ -41,28 +43,292 @@ export type ActiveDrawer =
   | null
   | { type: 'music-search' }
   | { type: 'radio-search'; initialTab?: 'search' | 'manual' }
-  | { type: 'track-list'; title: string; subtitle?: string; tracks: Track[]; loading?: boolean; isHistory?: boolean }
+  | {
+      type: 'track-list';
+      title: string;
+      subtitle?: string;
+      tracks: Track[];
+      loading?: boolean;
+      listKind?: 'favorites' | 'history' | 'user-playlist';
+      playlistId?: string;
+    }
   | { type: 'podcast-episodes'; station: RadioStation; episodes: RadioEpisode[]; loading: boolean }
   | { type: 'queue' }
   | { type: 'add-to-playlist'; track: Track }
   | { type: 'settings'; initialSection?: 'general' | 'plugins' };
 
+export type NonNullDrawer = Exclude<ActiveDrawer, null>;
+
 export const DrawerMotionContext = createContext<boolean>(true);
+const DrawerInStackContext = createContext<boolean>(false);
+
+function drawerItemKey(d: NonNullDrawer): string {
+  switch (d.type) {
+    case 'music-search':
+      return 'music-search';
+    case 'radio-search':
+      return 'radio-search';
+    case 'queue':
+      return 'queue';
+    case 'settings':
+      return 'settings';
+    case 'add-to-playlist':
+      return `add-to-playlist:${d.track.id}`;
+    case 'podcast-episodes':
+      return `podcast:${d.station.id}`;
+    case 'track-list':
+      return `track-list:${d.playlistId || d.listKind || d.title}`;
+  }
+}
+
+function drawerPreferredWidth(d: NonNullDrawer): number {
+  switch (d.type) {
+    case 'music-search':
+    case 'radio-search':
+      return 500;
+    case 'track-list':
+      return 426;
+    case 'podcast-episodes':
+      return 420;
+    case 'queue':
+    case 'add-to-playlist':
+    case 'settings':
+      return 408;
+  }
+}
+
+interface StackLayer {
+  key: string;
+  drawer: NonNullDrawer;
+  depth: number;
+  status: 'entering' | 'active' | 'exiting';
+}
+
+/**
+ * Unified Multi-Layer Frosted Drawer Stack Host:
+ * - Single shared frosted sheet whose width is locked to the root page (child pages NEVER jump wider/narrower!)
+ * - Pushed child pages (e.g. Add-to-Playlist / Album / Playlist) glide smoothly in from the right while the previous
+ *   page stays mounted underneath (preserving search results & scroll position 100%!)
+ * - Clicking the top-left `←` Back button slides the child page smoothly out to the right while the previous page
+ *   glides gently back forward!
+ */
+export function DrawerStackHost({
+  stack,
+  onCloseAll,
+  renderDrawer
+}: {
+  stack: NonNullDrawer[];
+  onCloseAll: () => void;
+  renderDrawer: (drawer: NonNullDrawer, depth: number) => React.ReactNode;
+}) {
+  const [layers, setLayers] = useState<StackLayer[]>([]);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelWidth, setPanelWidth] = useState(426);
+
+  useEffect(() => {
+    if (stack.length === 0) {
+      setPanelOpen(false);
+      const timer = setTimeout(() => setLayers([]), 300);
+      return () => clearTimeout(timer);
+    }
+
+    setPanelWidth(drawerPreferredWidth(stack[0]));
+
+    const activeKeys = new Set(stack.map(drawerItemKey));
+
+    setLayers((prev) => {
+      const prevMap = new Map(prev.map((l) => [l.key, l]));
+      const next: StackLayer[] = [];
+
+      stack.forEach((d, idx) => {
+        const k = drawerItemKey(d);
+        const existing = prevMap.get(k);
+        if (existing) {
+          next.push({ key: k, drawer: d, depth: idx, status: 'active' });
+        } else {
+          // Only child pages (depth > 0) do an internal right-to-left push slide; root slides with the outer panel!
+          const startEntering = idx > 0;
+          next.push({ key: k, drawer: d, depth: idx, status: startEntering ? 'entering' : 'active' });
+        }
+      });
+
+      // Keep any popped child pages mounted briefly so they glide smoothly out to the right!
+      prev.forEach((old) => {
+        if (!activeKeys.has(old.key) && old.depth > 0) {
+          next.push({ ...old, status: 'exiting' });
+        }
+      });
+
+      return next;
+    });
+
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setPanelOpen(true);
+        setLayers((curr) =>
+          curr.some((l) => l.status === 'entering')
+            ? curr.map((l) => (l.status === 'entering' ? { ...l, status: 'active' } : l))
+            : curr
+        );
+      });
+    });
+
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }, [stack]);
+
+  // Deterministically unmount exiting child layers right after their 240ms slide-out finishes
+  useEffect(() => {
+    if (!layers.some((l) => l.status === 'exiting')) return;
+    const timer = setTimeout(() => {
+      setLayers((curr) => curr.filter((l) => l.status !== 'exiting'));
+    }, 260);
+    return () => clearTimeout(timer);
+  }, [layers]);
+
+  if (layers.length === 0) return null;
+
+  const activeTopDepth = layers.reduce(
+    (max, l) => (l.status !== 'exiting' ? Math.max(max, l.depth) : max),
+    0
+  );
+
+  return (
+    <DrawerMotionContext.Provider value={panelOpen}>
+      <DrawerInStackContext.Provider value={true}>
+        <div
+          onMouseDown={onCloseAll}
+          className={`no-drag drawer-backdrop ${panelOpen ? 'open' : ''}`}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 72,
+            display: 'flex',
+            justifyContent: 'flex-end',
+            padding: '80px 24px 90px 24px',
+            pointerEvents: panelOpen ? 'auto' : 'none'
+          }}
+        >
+          <div
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            className={`frosted-sheet drawer-panel ${panelOpen ? 'open' : ''}`}
+            style={{
+              position: 'relative',
+              width: Math.min(panelWidth, window.innerWidth - 32),
+              height: '100%',
+              borderRadius: 26,
+              overflow: 'hidden'
+            }}
+          >
+            {layers.map((layer) => {
+              const isCovered = layer.status === 'active' && layer.depth < activeTopDepth;
+              const isChild = layer.depth > 0;
+              let transform = 'translate3d(0, 0, 0)';
+              let transition = 'transform 300ms cubic-bezier(0.22, 1, 0.36, 1)';
+              if (layer.status === 'entering') {
+                transform = 'translate3d(102%, 0, 0)';
+                transition = 'none';
+              } else if (layer.status === 'exiting') {
+                transform = 'translate3d(102%, 0, 0)';
+                transition = 'transform 240ms cubic-bezier(0.4, 0, 0.72, 1)';
+              }
+              return (
+                <div
+                  key={layer.key}
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    zIndex: layer.depth + (layer.status === 'exiting' ? 10 : 1),
+                    transform,
+                    transition,
+                    willChange: 'transform',
+                    pointerEvents: layer.status === 'active' && !isCovered ? 'auto' : 'none',
+                    background: isChild ? 'var(--sheet-layer-bg)' : 'transparent'
+                  }}
+                >
+                  {renderDrawer(layer.drawer, layer.depth)}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </DrawerInStackContext.Provider>
+    </DrawerMotionContext.Provider>
+  );
+}
 
 export function DrawerShell({
   title,
   headerRight,
   onClose,
+  onBack,
   width = 460,
   children
 }: {
   title: string;
   headerRight?: React.ReactNode;
   onClose: () => void;
+  onBack?: () => void;
   width?: number;
   children: React.ReactNode;
 }) {
   const isOpen = useContext(DrawerMotionContext);
+  const inStack = useContext(DrawerInStackContext);
+
+  const innerContent = (
+    <div
+      style={{
+        width: '100%',
+        height: '100%',
+        padding: '18px 20px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 14,
+        overflow: 'hidden'
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
+          {onBack && (
+            <button
+              className="icon-btn btn-prev"
+              title="返回上一步 (Esc)"
+              onClick={onBack}
+              style={{ width: 32, height: 32, flexShrink: 0, marginLeft: -4 }}
+            >
+              <ArrowLeft size={17} />
+            </button>
+          )}
+          <div className="line-clamp-1" style={{ fontSize: 16, fontWeight: 600 }}>
+            {title}
+          </div>
+        </div>
+        {(headerRight || !onBack) && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            {headerRight}
+            {!onBack && (
+              <button className="icon-btn" title="关闭 (Esc)" onClick={onClose} style={{ width: 32, height: 32 }}>
+                <X size={17} />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12, overflow: 'hidden' }}>
+        {children}
+      </div>
+    </div>
+  );
+
+  if (inStack) {
+    return innerContent;
+  }
+
   return (
     <div
       onMouseDown={onClose}
@@ -85,27 +351,10 @@ export function DrawerShell({
           width: Math.min(width, window.innerWidth - 32),
           height: '100%',
           borderRadius: 26,
-          padding: '18px 20px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 14,
           overflow: 'hidden'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-          <div className="line-clamp-1" style={{ fontSize: 16, fontWeight: 600 }}>
-            {title}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {headerRight}
-            <button className="icon-btn" title="关闭 (Esc)" onClick={onClose} style={{ width: 32, height: 32 }}>
-              <X size={17} />
-            </button>
-          </div>
-        </div>
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12, overflow: 'hidden' }}>
-          {children}
-        </div>
+        {innerContent}
       </div>
     </div>
   );
@@ -116,12 +365,16 @@ export function DrawerShell({
  * ============================================================================ */
 export function MusicSearchDrawer({
   query,
+  scope,
   tracks,
   albums,
   playlists,
   loading,
+  favoriteIds,
+  onChangeScope,
   onSearch,
   onPlayTrack,
+  onToggleFavorite,
   onEnqueueTrack,
   onAddToPlaylist,
   onOpenAlbum,
@@ -129,12 +382,16 @@ export function MusicSearchDrawer({
   onClose
 }: {
   query: string;
+  scope: '单曲' | '专辑' | '歌单';
   tracks: Track[];
   albums: OnlineAlbum[];
   playlists: OnlinePlaylist[];
   loading: boolean;
+  favoriteIds: Set<string>;
+  onChangeScope: (s: '单曲' | '专辑' | '歌单') => void;
   onSearch: (q: string) => void;
   onPlayTrack: (t: Track) => void;
+  onToggleFavorite: (t: Track) => void;
   onEnqueueTrack: (t: Track) => void;
   onAddToPlaylist: (t: Track) => void;
   onOpenAlbum: (a: OnlineAlbum) => void;
@@ -142,7 +399,9 @@ export function MusicSearchDrawer({
   onClose: () => void;
 }) {
   const [input, setInput] = useState(query);
-  const [scope, setScope] = useState<'单曲' | '专辑' | '歌单'>('单曲');
+  useEffect(() => {
+    setInput(query);
+  }, [query]);
 
   return (
     <DrawerShell title="搜索音乐" onClose={onClose} width={500}>
@@ -172,7 +431,7 @@ export function MusicSearchDrawer({
         />
         <button
           type="submit"
-          className="icon-btn"
+          className="icon-btn btn-search"
           title="搜索"
           style={{ width: 40, height: 40, background: 'var(--play-bg)', color: 'var(--play-fg)' }}
         >
@@ -182,13 +441,13 @@ export function MusicSearchDrawer({
 
       <div style={{ display: 'flex', gap: 6 }}>
         {(['单曲', '专辑', '歌单'] as const).map((s) => (
-          <button key={s} className={`chip ${scope === s ? 'active' : ''}`} onClick={() => setScope(s)}>
+          <button key={s} className={`chip ${scope === s ? 'active' : ''}`} onClick={() => onChangeScope(s)}>
             {s}
           </button>
         ))}
       </div>
 
-      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
         {loading ? (
           <div style={{ margin: 'auto', padding: 32 }}>
             <Loader2 size={22} className="spin" color="var(--text-muted)" />
@@ -197,58 +456,72 @@ export function MusicSearchDrawer({
           tracks.length === 0 ? (
             <div style={{ margin: 'auto', color: 'var(--text-soft)', fontSize: 13 }}>输入关键词回车即可搜索全网歌曲</div>
           ) : (
-            tracks.map((t) => (
-              <div
-                key={t.id}
-                onClick={() => onPlayTrack(t)}
-                className="frosted card-interactive"
-                style={{ borderRadius: 16, padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 10 }}
-              >
-                <CoverArt src={t.artworkUri} seed={t.id + t.title} size={42} radius={10} />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="line-clamp-1" style={{ fontSize: 13.5, fontWeight: 600 }}>
-                    {t.title}
+            tracks.map((t) => {
+              const isFav = favoriteIds.has(t.id);
+              return (
+                <div
+                  key={t.id}
+                  onClick={() => onPlayTrack(t)}
+                  className="list-row"
+                  style={{ borderRadius: 14, padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 10 }}
+                >
+                  <CoverArt src={t.artworkUri} seed={t.id + t.title} size={42} radius={10} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="line-clamp-1" style={{ fontSize: 13.5, fontWeight: 500 }}>
+                      {t.title}
+                    </div>
+                    <div className="line-clamp-1" style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                      {t.artist} {t.album ? `· ${t.album}` : ''}
+                    </div>
                   </div>
-                  <div className="line-clamp-1" style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                    {t.artist} {t.album ? `· ${t.album}` : ''}
-                  </div>
+                  <button
+                    className={`icon-btn btn-heart ${isFav ? 'is-fav' : ''}`}
+                    title={isFav ? '取消红心收藏' : '红心收藏'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleFavorite(t);
+                    }}
+                    style={{ width: 30, height: 30, color: isFav ? 'var(--heart)' : 'var(--text-muted)', flexShrink: 0 }}
+                  >
+                    <Heart size={15} fill={isFav ? 'var(--heart)' : 'none'} />
+                  </button>
+                  <button
+                    className="icon-btn btn-lift"
+                    title="添加到当前播放列表（不播放）"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onEnqueueTrack(t);
+                    }}
+                    style={{ width: 30, height: 30, color: 'var(--text-muted)', flexShrink: 0 }}
+                  >
+                    <Plus size={16} />
+                  </button>
+                  <button
+                    className="icon-btn btn-lift"
+                    title="收藏到我的歌单"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAddToPlaylist(t);
+                    }}
+                    style={{ width: 30, height: 30, color: 'var(--text-muted)', flexShrink: 0 }}
+                  >
+                    <ListPlus size={15} />
+                  </button>
                 </div>
-                <button
-                  className="icon-btn"
-                  title="添加到当前播放列表（不播放）"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onEnqueueTrack(t);
-                  }}
-                  style={{ width: 30, height: 30, color: 'var(--text-muted)' }}
-                >
-                  <Plus size={16} />
-                </button>
-                <button
-                  className="icon-btn"
-                  title="收藏到我的歌单"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onAddToPlaylist(t);
-                  }}
-                  style={{ width: 30, height: 30, color: 'var(--text-muted)' }}
-                >
-                  <ListPlus size={15} />
-                </button>
-              </div>
-            ))
+              );
+            })
           )
         ) : scope === '专辑' ? (
           albums.map((a) => (
             <div
               key={`${a.sourceKey}_${a.id}`}
               onClick={() => onOpenAlbum(a)}
-              className="frosted card-interactive"
-              style={{ borderRadius: 16, padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 10 }}
+              className="list-row"
+              style={{ borderRadius: 14, padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 10 }}
             >
               <CoverArt src={a.coverUrl} seed={a.id + a.title} size={46} radius={11} />
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="line-clamp-1" style={{ fontSize: 13.5, fontWeight: 600 }}>
+                <div className="line-clamp-1" style={{ fontSize: 13.5, fontWeight: 500 }}>
                   {a.title}
                 </div>
                 <div className="line-clamp-1" style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
@@ -262,8 +535,8 @@ export function MusicSearchDrawer({
             <div
               key={`${p.sourceKey}_${p.id}`}
               onClick={() => onOpenPlaylist(p)}
-              className="frosted card-interactive"
-              style={{ borderRadius: 16, padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 10 }}
+              className="list-row"
+              style={{ borderRadius: 14, padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 10 }}
             >
               <CoverArt src={p.coverUrl} seed={p.id + p.title} size={46} radius={11} />
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -457,8 +730,8 @@ export function RadioSearchDrawer({
                   <div
                     key={st.id}
                     onClick={() => onPlayStation(st)}
-                    className="frosted card-interactive"
-                    style={{ borderRadius: 16, padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 10 }}
+                    className="list-row"
+                    style={{ borderRadius: 14, padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 10 }}
                   >
                     <CoverArt
                       src={st.coverUrl}
@@ -501,8 +774,8 @@ export function RadioSearchDrawer({
                     <div
                       key={`${item.id}_${item.feedUrl}`}
                       onClick={() => onPreviewPodcast(item)}
-                      className="frosted card-interactive"
-                      style={{ borderRadius: 16, padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 10 }}
+                      className="list-row"
+                      style={{ borderRadius: 14, padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 10 }}
                     >
                       <CoverArt src={item.coverUrl} seed={item.id + item.name} size={44} radius={11} kind="podcast" />
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -634,26 +907,57 @@ export function TrackListDrawer({
   tracks,
   loading,
   currentPlayingId,
-  width = 390,
+  favoriteIds,
+  width = 426,
+  removeLabel = '移除歌曲',
+  isFavoritesList = false,
   onReplaceAll,
   onClearAll,
   onPlayTrack,
+  onToggleFavorite,
   onEnqueueTrack,
   onAddToPlaylist,
+  onRemoveTrack,
+  onBack,
   onClose
 }: {
   title: string;
   tracks: Track[];
   loading?: boolean;
   currentPlayingId: string | null;
+  favoriteIds: Set<string>;
   width?: number;
+  removeLabel?: string;
+  isFavoritesList?: boolean;
   onReplaceAll?: () => void;
   onClearAll?: () => void;
   onPlayTrack: (t: Track) => void;
+  onToggleFavorite: (t: Track) => void;
   onEnqueueTrack?: (t: Track) => void;
   onAddToPlaylist?: (t: Track) => void;
+  onRemoveTrack?: (t: Track) => void;
+  onBack?: () => void;
   onClose: () => void;
 }) {
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; track: Track } | null>(null);
+
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const dismiss = () => setCtxMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setCtxMenu(null);
+      }
+    };
+    window.addEventListener('mousedown', dismiss);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('mousedown', dismiss);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [ctxMenu]);
+
   return (
     <DrawerShell
       title={title}
@@ -677,10 +981,11 @@ export function TrackListDrawer({
           )}
         </>
       }
+      onBack={onBack}
       onClose={onClose}
       width={width}
     >
-      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
         {loading ? (
           <div style={{ margin: 'auto', padding: 32 }}>
             <Loader2 size={22} className="spin" color="var(--text-muted)" />
@@ -690,18 +995,27 @@ export function TrackListDrawer({
         ) : (
           tracks.map((t, idx) => {
             const active = currentPlayingId === t.id;
+            const isFav = favoriteIds.has(t.id);
             return (
               <div
                 key={`${t.id}_${idx}`}
                 onClick={() => onPlayTrack(t)}
-                className="frosted card-interactive"
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const menuW = 178;
+                  const menuH = 196;
+                  const x = Math.min(e.clientX, window.innerWidth - menuW - 12);
+                  const y = Math.min(e.clientY, window.innerHeight - menuH - 12);
+                  setCtxMenu({ x: Math.max(12, x), y: Math.max(12, y), track: t });
+                }}
+                className={`list-row track-row ${active ? 'is-active' : ''}`}
                 style={{
-                  borderRadius: 14,
+                  borderRadius: 13,
                   padding: '8px 10px',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 9,
-                  background: active ? 'var(--glass-elevated)' : undefined
+                  gap: 8
                 }}
               >
                 <span
@@ -737,9 +1051,22 @@ export function TrackListDrawer({
                     {formatTime(t.durationMs)}
                   </span>
                 )}
+                {t.sourceType !== 'RADIO_LIVE' && (
+                  <button
+                    className={`icon-btn btn-heart ${isFav ? 'is-fav' : ''}`}
+                    title={isFavoritesList ? '取消红心收藏并移出' : isFav ? '取消红心收藏' : '红心收藏'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleFavorite(t);
+                    }}
+                    style={{ width: 28, height: 28, color: isFav ? 'var(--heart)' : 'var(--text-muted)', flexShrink: 0 }}
+                  >
+                    <Heart size={14.5} fill={isFav ? 'var(--heart)' : 'none'} />
+                  </button>
+                )}
                 {onEnqueueTrack && (
                   <button
-                    className="icon-btn"
+                    className="icon-btn btn-lift"
                     title="加入当前播放列表（不播放）"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -750,9 +1077,9 @@ export function TrackListDrawer({
                     <Plus size={15} />
                   </button>
                 )}
-                {onAddToPlaylist && (
+                {onAddToPlaylist && t.sourceType !== 'RADIO_LIVE' && (
                   <button
-                    className="icon-btn"
+                    className="icon-btn btn-lift"
                     title="添加到我的歌单"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -763,11 +1090,130 @@ export function TrackListDrawer({
                     <ListPlus size={15} />
                   </button>
                 )}
+                {onRemoveTrack && (
+                  <button
+                    className="icon-btn track-remove-btn"
+                    title={removeLabel}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRemoveTrack(t);
+                    }}
+                    style={{ width: 28, height: 28, color: 'var(--text-muted)', flexShrink: 0 }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
               </div>
             );
           })
         )}
       </div>
+
+      {/* Sleek Frosted Right-Click Context Menu for Desktop Track Management */}
+      {ctxMenu && (
+        <div
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className="frosted-sheet"
+          style={{
+            position: 'fixed',
+            left: ctxMenu.x,
+            top: ctxMenu.y,
+            width: 176,
+            borderRadius: 16,
+            padding: 6,
+            zIndex: 120,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 2,
+            border: '1px solid var(--popover-border)',
+            boxShadow: '0 16px 40px rgba(10, 14, 22, 0.28)'
+          }}
+        >
+          <button
+            className="menu-item"
+            onClick={() => {
+              onPlayTrack(ctxMenu.track);
+              setCtxMenu(null);
+            }}
+            style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 13 }}
+          >
+            <Play size={14} />
+            <span>播放歌曲</span>
+          </button>
+          {ctxMenu.track.sourceType !== 'RADIO_LIVE' && (
+            <button
+              className="menu-item"
+              onClick={() => {
+                onToggleFavorite(ctxMenu.track);
+                setCtxMenu(null);
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 9,
+                fontSize: 13,
+                color: isFavoritesList ? 'var(--heart)' : 'var(--text-primary)'
+              }}
+            >
+              <Heart
+                size={14}
+                fill={favoriteIds.has(ctxMenu.track.id) ? 'var(--heart)' : 'none'}
+                color={favoriteIds.has(ctxMenu.track.id) ? 'var(--heart)' : 'currentColor'}
+              />
+              <span>
+                {isFavoritesList
+                  ? '取消红心收藏'
+                  : favoriteIds.has(ctxMenu.track.id)
+                    ? '取消红心收藏'
+                    : '加入红心收藏'}
+              </span>
+            </button>
+          )}
+          {onAddToPlaylist && ctxMenu.track.sourceType !== 'RADIO_LIVE' && (
+            <button
+              className="menu-item"
+              onClick={() => {
+                onAddToPlaylist(ctxMenu.track);
+                setCtxMenu(null);
+              }}
+              style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 13 }}
+            >
+              <ListPlus size={14} />
+              <span>添加到歌单</span>
+            </button>
+          )}
+          {onEnqueueTrack && (
+            <button
+              className="menu-item"
+              onClick={() => {
+                onEnqueueTrack(ctxMenu.track);
+                setCtxMenu(null);
+              }}
+              style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 13 }}
+            >
+              <Plus size={14} />
+              <span>加入播放队列</span>
+            </button>
+          )}
+          {onRemoveTrack && (
+            <>
+              <div style={{ height: 1, background: 'var(--hairline)', margin: '3px 6px' }} />
+              <button
+                className="menu-item"
+                onClick={() => {
+                  onRemoveTrack(ctxMenu.track);
+                  setCtxMenu(null);
+                }}
+                style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 13, color: 'var(--heart)' }}
+              >
+                <Trash2 size={14} />
+                <span>{removeLabel}</span>
+              </button>
+            </>
+          )}
+        </div>
+      )}
     </DrawerShell>
   );
 }
@@ -778,6 +1224,7 @@ export function PodcastEpisodesDrawer({
   loading,
   onPlayEpisode,
   onUnsubscribe,
+  onBack,
   onClose
 }: {
   station: RadioStation;
@@ -785,6 +1232,7 @@ export function PodcastEpisodesDrawer({
   loading: boolean;
   onPlayEpisode: (ep: RadioEpisode) => void;
   onUnsubscribe?: () => void;
+  onBack?: () => void;
   onClose: () => void;
 }) {
   const isXyz = station.streamUrl.toLowerCase().includes('xyzfm.space');
@@ -798,11 +1246,12 @@ export function PodcastEpisodesDrawer({
           </button>
         ) : undefined
       }
+      onBack={onBack}
       onClose={onClose}
       width={420}
     >
       <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.5, flexShrink: 0 }}>{station.subtitle}</div>
-      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 3 }}>
         {loading ? (
           <div style={{ margin: 'auto', padding: 32 }}>
             <Loader2 size={22} className="spin" color="var(--text-muted)" />
@@ -818,10 +1267,10 @@ export function PodcastEpisodesDrawer({
             <div
               key={ep.id}
               onClick={() => onPlayEpisode(ep)}
-              className="frosted card-interactive"
+              className="list-row"
               style={{
-                borderRadius: 16,
-                padding: '11px 14px',
+                borderRadius: 14,
+                padding: '10px 12px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -848,17 +1297,19 @@ export function AddToPlaylistDrawer({
   playlists,
   onToggleInPlaylist,
   onCreateAndAdd,
+  onBack,
   onClose
 }: {
   track: Track;
   playlists: UserPlaylist[];
   onToggleInPlaylist: (playlistId: string, track: Track) => void;
   onCreateAndAdd: (name: string, track: Track) => void;
+  onBack: () => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState('');
   return (
-    <DrawerShell title={`收藏「${track.title}」到歌单`} onClose={onClose} width={420}>
+    <DrawerShell title={`收藏「${track.title}」到歌单`} onBack={onBack} onClose={onClose} width={420}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -889,17 +1340,17 @@ export function AddToPlaylistDrawer({
           新建
         </button>
       </form>
-      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
         {playlists.map((pl) => {
           const has = pl.trackIds.includes(track.id);
           return (
             <div
               key={pl.id}
               onClick={() => onToggleInPlaylist(pl.id, track)}
-              className="frosted card-interactive"
+              className="list-row"
               style={{
-                borderRadius: 15,
-                padding: '10px 14px',
+                borderRadius: 14,
+                padding: '10px 12px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between'
@@ -1187,7 +1638,7 @@ export function SettingsDrawer({
           <div style={{ padding: '2px 4px 2px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
               <span style={{ fontSize: 17, fontWeight: 600 }}>MK音乐</span>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>v1.0.19</span>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>v1.1.0</span>
             </div>
             <button
               className="chip"

@@ -76,8 +76,22 @@ let lastLyricsState: LyricsSyncPayload = {
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 
-function assetIconPath(): string {
-  return path.join(__dirname, '..', 'assets', 'icon.png');
+function assetIconPath(file = 'icon.png'): string {
+  const unpacked = path.join(process.resourcesPath || '', 'app.asar.unpacked', 'assets', file);
+  if (fs.existsSync(unpacked)) return unpacked;
+  return path.join(__dirname, '..', 'assets', file);
+}
+
+function loadAppIconImage(): Electron.NativeImage {
+  // Load full high-DPI PNG via buffer so Electron/Windows NEVER picks a tiny 16x16 frame or fails inside app.asar!
+  try {
+    const pngBuf = fs.readFileSync(assetIconPath('icon.png'));
+    const img = nativeImage.createFromBuffer(pngBuf);
+    if (!img.isEmpty()) return img;
+  } catch {
+    // fallback below
+  }
+  return nativeImage.createFromPath(assetIconPath('icon.png'));
 }
 
 function getRendererEntryUrl(hashRoute = ''): string {
@@ -195,6 +209,7 @@ function setupNetworkHeaders(): void {
 }
 
 function createMainWindow(): void {
+  const appIcon = loadAppIconImage();
   mainWin = new BrowserWindow({
     width: 1080,
     height: 720,
@@ -203,7 +218,7 @@ function createMainWindow(): void {
     frame: false,
     titleBarStyle: 'hidden',
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0C0D10' : '#E4E7EC',
-    icon: assetIconPath(),
+    icon: appIcon,
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -212,9 +227,15 @@ function createMainWindow(): void {
       webSecurity: true
     }
   });
+  if (process.platform === 'win32' && !appIcon.isEmpty()) {
+    mainWin.setIcon(appIcon);
+  }
 
   mainWin.loadURL(getRendererEntryUrl(''));
   mainWin.once('ready-to-show', () => {
+    if (process.platform === 'win32' && !appIcon.isEmpty()) {
+      mainWin?.setIcon(appIcon);
+    }
     mainWin?.show();
   });
 
@@ -380,7 +401,7 @@ function rebuildTrayMenu(): void {
 }
 
 function createTray(): void {
-  const img = nativeImage.createFromPath(assetIconPath()).resize({ width: 18, height: 18 });
+  const img = loadAppIconImage().resize({ width: 18, height: 18 });
   tray = new Tray(img);
   tray.on('click', () => {
     if (!mainWin) {
@@ -713,6 +734,15 @@ function registerIpcHandlers(): void {
     }
     return { ok: false, error: '下载更新失败，请检查网络连接' };
   });
+}
+
+if (process.platform === 'win32') {
+  // Only bind the installed AUMID when running outside a portable `win-unpacked` build so Windows Taskbar
+  // never overrides a fresh portable exe's icon with an older installed Start Menu shortcut's cached icon!
+  const exeLower = process.execPath.toLowerCase();
+  if (!exeLower.includes('win-unpacked')) {
+    app.setAppUserModelId('com.mk.music.desktop');
+  }
 }
 
 const gotLock = app.requestSingleInstanceLock();

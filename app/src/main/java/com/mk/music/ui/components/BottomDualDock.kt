@@ -3,12 +3,14 @@ package com.mk.music.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -28,6 +30,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -166,7 +170,7 @@ fun BottomDualDock(
                         }
                     }
 
-                    // Ultra-thin 2.5dp cover-adaptive luminous gradient progress bar along bottom edge
+                    // Ultra-thin 2.5dp comet-tail cover-adaptive luminous gradient progress bar along bottom edge
                     if (track != null && !track.isLiveStream) {
                         val animCoverColor by animateColorAsState(
                             targetValue = playback.ambientPrimary,
@@ -187,21 +191,31 @@ fun BottomDualDock(
                                 .clip(CircleShape)
                                 .background(colors.liquidTrack)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .fillMaxWidth(animatedProgress)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            0.00f to gradStops[0],
-                                            0.38f to lerp(gradStops[0], gradStops[1], 0.45f),
-                                            0.70f to gradStops[1],
-                                            0.88f to lerp(gradStops[1], gradStops[2], 0.55f),
-                                            1.00f to gradStops[2]
-                                        )
-                                    )
-                            )
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val w = size.width
+                                val h = size.height
+                                val fillW = (w * animatedProgress).coerceIn(0f, w)
+                                if (fillW <= 0.5f) return@Canvas
+                                val deepTail = gradStops[0]
+                                val softBody = gradStops[1]
+                                val vividFront = gradStops[2]
+                                val minSpan = minOf(w, 120.dp.toPx())
+                                val span = maxOf(fillW, minSpan)
+                                val startX = fillW - span
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        0.00f to deepTail,
+                                        0.38f to softBody.copy(alpha = 0.44f),
+                                        0.72f to lerp(softBody, vividFront, 0.55f).copy(alpha = 0.84f),
+                                        0.92f to vividFront.copy(alpha = 0.98f),
+                                        1.00f to Color.White.copy(alpha = 0.96f),
+                                        startX = startX,
+                                        endX = fillW
+                                    ),
+                                    topLeft = Offset.Zero,
+                                    size = Size(fillW, h)
+                                )
+                            }
                         }
                     }
                 }

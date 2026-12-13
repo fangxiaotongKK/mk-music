@@ -8,6 +8,9 @@
   --glass-elevated: rgba(255, 255, 255, 0.78);
   --glass-dock: rgba(246, 248, 252, 0.76);
   --sheet-surface: rgba(238, 241, 246, 0.86);
+  --sheet-layer-bg: rgba(238, 241, 246, 0.97);
+  --row-hover: rgba(20, 22, 26, 0.055);
+  --row-active: rgba(20, 22, 26, 0.085);
   --seg-track: rgba(20, 22, 26, 0.075);
   --seg-active: rgba(255, 255, 255, 0.88);
   --chip-inactive: rgba(255, 255, 255, 0.50);
@@ -18,6 +21,7 @@
   --heart: #EB576C;
   --live: #2DB87B;
   --accent-track: rgba(20, 22, 26, 0.14);
+  --dock-rail-solid: #CFD4DC;
   --hairline: rgba(20, 22, 26, 0.06);
   --popover-border: rgba(255, 255, 255, 0.65);
   --drawer-dim: rgba(12, 16, 24, 0.07);
@@ -34,6 +38,9 @@ html[data-theme='dark'] {
   --glass-elevated: rgba(255, 255, 255, 0.14);
   --glass-dock: rgba(18, 21, 28, 0.80);
   --sheet-surface: rgba(20, 23, 30, 0.88);
+  --sheet-layer-bg: rgba(20, 23, 30, 0.97);
+  --row-hover: rgba(255, 255, 255, 0.075);
+  --row-active: rgba(255, 255, 255, 0.115);
   --seg-track: rgba(255, 255, 255, 0.08);
   --seg-active: rgba(255, 255, 255, 0.17);
   --chip-inactive: rgba(255, 255, 255, 0.085);
@@ -44,6 +51,7 @@ html[data-theme='dark'] {
   --heart: #EB576C;
   --live: #3AD48D;
   --accent-track: rgba(255, 255, 255, 0.16);
+  --dock-rail-solid: #2C303A;
   --hairline: rgba(255, 255, 255, 0.07);
   --popover-border: rgba(255, 255, 255, 0.10);
   --drawer-dim: rgba(0, 0, 0, 0.22);
@@ -157,7 +165,6 @@ body.lyrics-window-body {
   background: var(--glass-dock);
   backdrop-filter: blur(32px) saturate(165%);
   -webkit-backdrop-filter: blur(32px) saturate(165%);
-  border-top: 1px solid var(--hairline);
 }
 
 .frosted-sheet {
@@ -341,6 +348,38 @@ body.lyrics-window-body {
 }
 .card-interactive:active {
   transform: scale(0.985);
+}
+
+/* Clean Borderless List Row (zero white/gray stacked boxes; subtle pill highlight only on hover or active) */
+.list-row {
+  background: transparent;
+  cursor: pointer;
+  transition: background 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.list-row:hover {
+  background: var(--row-hover);
+}
+.list-row:active {
+  transform: scale(0.99);
+}
+.list-row.is-active {
+  background: var(--row-active);
+}
+
+/* Desktop hover-revealed single-track remove action (zero visual clutter at rest!) */
+.track-row .track-remove-btn {
+  opacity: 0;
+  transform: scale(0.86);
+  transition: opacity 160ms ease, transform 220ms cubic-bezier(0.34, 1.45, 0.64, 1), color 160ms ease, background 160ms ease;
+}
+.track-row:hover .track-remove-btn,
+.track-row .track-remove-btn:focus-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+.track-row .track-remove-btn:hover {
+  color: var(--heart) !important;
+  background: rgba(235, 87, 108, 0.14);
 }
 
 .chart-card {

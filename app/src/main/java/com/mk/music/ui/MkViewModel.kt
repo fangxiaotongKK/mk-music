@@ -1261,9 +1261,15 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val current = _ui.value.favoriteIds
-        val updated = if (track.id in current) current - track.id else current + track.id
+        val added = track.id !in current
+        val updated = if (added) current + track.id else current - track.id
         val cached = (storeCache.cachedTracks + track).distinctBy { it.id }
-        _ui.update { it.copy(favoriteIds = updated) }
+        _ui.update {
+            it.copy(
+                favoriteIds = updated,
+                toastMessage = if (added) "已加入红心收藏" else "已取消红心收藏"
+            )
+        }
         persist { copy(favoriteIds = updated.toList(), cachedTracks = cached) }
     }
 
@@ -1278,6 +1284,19 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         persist { copy(favoriteRadioIds = updated.toList()) }
+    }
+
+    fun removeTrackFromQueue(trackId: String) {
+        if (playerController.removeTrackFromQueue(trackId)) {
+            val emptyNow = playback.value.queue.isEmpty()
+            _ui.update {
+                it.copy(
+                    playerSheetStack = if (emptyNow) emptyList() else it.playerSheetStack,
+                    isNowPlayingOpen = if (emptyNow) false else it.isNowPlayingOpen,
+                    toastMessage = "已从播放列表移除"
+                )
+            }
+        }
     }
 
     fun clearPlayQueue() {
@@ -1311,6 +1330,12 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
         return _ui.value.historyIds
             .mapNotNull { allKnown[it] }
             .filter { it.sourceType != TrackSourceType.RADIO_LIVE }
+    }
+
+    fun removeTrackFromHistory(trackId: String) {
+        val updated = _ui.value.historyIds.filterNot { it == trackId }
+        _ui.update { it.copy(historyIds = updated, toastMessage = "已删除播放记录") }
+        persist { copy(historyIds = updated) }
     }
 
     fun clearPlayHistory() {

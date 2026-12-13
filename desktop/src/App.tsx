@@ -48,19 +48,20 @@ import {
   findActiveLyricIndex,
   formatTime
 } from './utils/audioEngine';
-import { CoverArt, LuminousProgressBar, LyricBadgeIcon, MkBrandLockup } from './components/IconsAndArt';
+import { CoverArt, LuminousProgressBar, LyricBadgeIcon, MkBrandLockup, VolumeSlider } from './components/IconsAndArt';
 import { DesktopLyricsView } from './components/DesktopLyricsView';
 import { NowPlayingOverlay } from './components/NowPlayingOverlay';
 import { LibrarySpace, MusicSpace, RadioSpace } from './components/SpaceViews';
 import {
   AddToPlaylistDrawer,
-  DrawerMotionContext,
+  DrawerStackHost,
   MusicSearchDrawer,
   PodcastEpisodesDrawer,
   RadioSearchDrawer,
   SettingsDrawer,
   TrackListDrawer,
-  type ActiveDrawer
+  type ActiveDrawer,
+  type NonNullDrawer
 } from './components/Drawers';
 
 type SpaceTab = 0 | 1 | 2; // 0 = 音乐, 1 = 电台, 2 = 曲库
@@ -86,31 +87,26 @@ function MainDesktopApp() {
   const [isMaximized, setIsMaximized] = useState(false);
   const [isAlwaysOnTop, setIsAlwaysOnTop] = useState(false);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
-  const [drawer, setDrawer] = useState<ActiveDrawer>(null);
-  const [renderedDrawer, setRenderedDrawer] = useState<ActiveDrawer>(null);
-  const [drawerVisible, setDrawerVisible] = useState(false);
+  const [drawerStack, setDrawerStack] = useState<NonNullDrawer[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [lastToast, setLastToast] = useState<string>('');
   const prevVolRef = useRef<number>(0.85);
 
-  // Interruptible silky Enter + Exit lifecycle for ALL right frosted drawers
-  useEffect(() => {
-    if (drawer) {
-      setRenderedDrawer(drawer);
-      let raf2 = 0;
-      const raf1 = requestAnimationFrame(() => {
-        raf2 = requestAnimationFrame(() => setDrawerVisible(true));
-      });
-      return () => {
-        cancelAnimationFrame(raf1);
-        cancelAnimationFrame(raf2);
-      };
-    } else {
-      setDrawerVisible(false);
-      const timer = setTimeout(() => setRenderedDrawer(null), 320);
-      return () => clearTimeout(timer);
-    }
-  }, [drawer]);
+  const openRootDrawer = useCallback((d: NonNullDrawer) => {
+    setDrawerStack([d]);
+  }, []);
+
+  const pushDrawer = useCallback((d: NonNullDrawer) => {
+    setDrawerStack((prev) => [...prev, d]);
+  }, []);
+
+  const popDrawer = useCallback(() => {
+    setDrawerStack((prev) => prev.slice(0, -1));
+  }, []);
+
+  const closeAllDrawers = useCallback(() => {
+    setDrawerStack([]);
+  }, []);
 
   useEffect(() => {
     if (toast) setLastToast(toast);
@@ -123,6 +119,7 @@ function MainDesktopApp() {
   const [onlinePlaylists, setOnlinePlaylists] = useState<OnlinePlaylist[]>([]);
   const [loadingOnline, setLoadingOnline] = useState(false);
   const [musicSearchQuery, setMusicSearchQuery] = useState('');
+  const [musicSearchScope, setMusicSearchScope] = useState<'单曲' | '专辑' | '歌单'>('单曲');
   const [musicSearchTracks, setMusicSearchTracks] = useState<Track[]>([]);
   const [musicSearchAlbums, setMusicSearchAlbums] = useState<OnlineAlbum[]>([]);
   const [musicSearchPlaylists, setMusicSearchPlaylists] = useState<OnlinePlaylist[]>([]);
@@ -163,7 +160,7 @@ function MainDesktopApp() {
   const [playMode, setPlayMode] = useState<PlayMode>('LOOP_ALL');
   const [volume, setVolume] = useState(0.85);
   const [lyrics, setLyrics] = useState<LyricLine[]>([]);
-  const [accentColors, setAccentColors] = useState<[string, string]>(['#6E85A3', '#495870']);
+  const [accentColors, setAccentColors] = useState<[string, string]>(['#76A6E8', '#5270A2']);
   const [desktopLyricsEnabled, setDesktopLyricsEnabled] = useState(false);
 
   const queueRef = useRef<Track[]>([]);
@@ -180,6 +177,19 @@ function MainDesktopApp() {
   posRef.current = positionMs;
 
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
+
+  // Keep cover-extracted luminous accent colors synced even on cold-start restore or delayed HD cover fetch!
+  useEffect(() => {
+    let alive = true;
+    const uri = currentTrack?.artworkUri ?? null;
+    if (!uri) return;
+    extractCoverColors(uri).then((pair) => {
+      if (alive) setAccentColors(pair);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [currentTrack?.artworkUri]);
   const activeLyricIndex = useMemo(() => findActiveLyricIndex(lyrics, positionMs), [lyrics, positionMs]);
   const favoriteSet = useMemo(() => new Set(store.favoriteIds), [store.favoriteIds]);
   const favoriteRadioSet = useMemo(() => new Set(store.favoriteRadioIds), [store.favoriteRadioIds]);
@@ -741,11 +751,11 @@ function MainDesktopApp() {
       const inInput = tag === 'INPUT' || tag === 'TEXTAREA';
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setDrawer(activeTab === 1 ? { type: 'radio-search', initialTab: 'search' } : { type: 'music-search' });
+        openRootDrawer(activeTab === 1 ? { type: 'radio-search', initialTab: 'search' } : { type: 'music-search' });
         return;
       }
       if (e.key === 'Escape') {
-        if (drawer) setDrawer(null);
+        if (drawerStack.length > 0) popDrawer();
         else if (nowPlayingOpen) setNowPlayingOpen(false);
         return;
       }
@@ -756,7 +766,7 @@ function MainDesktopApp() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTab, drawer, nowPlayingOpen, togglePlayPause]);
+  }, [activeTab, drawerStack.length, nowPlayingOpen, openRootDrawer, popDrawer, togglePlayPause]);
 
   // Queue operations matching the user's exact playlist logic!
   const addToQueueAndPlay = useCallback(
@@ -792,6 +802,81 @@ function MainDesktopApp() {
       playAtIndex(tracks, 0, 0);
     },
     [playAtIndex]
+  );
+
+  const removeTrackFromQueue = useCallback(
+    (trackId: string) => {
+      const list = queueRef.current;
+      const removeIdx = list.findIndex((t) => t.id === trackId);
+      if (removeIdx < 0) return;
+      const nextList = list.filter((_, i) => i !== removeIdx);
+      const curIdx = indexRef.current;
+
+      if (nextList.length === 0) {
+        audioRef.current?.stop();
+        setQueue([]);
+        setCurrentIndex(-1);
+        setIsPlaying(false);
+        setIsBuffering(false);
+        setPositionMs(0);
+        setDurationMs(0);
+        setLyrics([]);
+        persistSessionNow([], -1, 0, playModeRef.current);
+        showToast('已从播放队列移除');
+        return;
+      }
+
+      if (removeIdx < curIdx) {
+        const nextIdx = curIdx - 1;
+        setQueue(nextList);
+        setCurrentIndex(nextIdx);
+        persistSessionNow(nextList, nextIdx, posRef.current, playModeRef.current);
+      } else if (removeIdx === curIdx) {
+        const nextIdx = Math.min(removeIdx, nextList.length - 1);
+        const wasPlaying = isPlaying;
+        if (wasPlaying) {
+          playAtIndex(nextList, nextIdx, 0);
+        } else {
+          audioRef.current?.stop();
+          setQueue(nextList);
+          setCurrentIndex(nextIdx);
+          setPositionMs(0);
+          setDurationMs(nextList[nextIdx]?.durationMs ?? 0);
+          setLyrics([]);
+          persistSessionNow(nextList, nextIdx, 0, playModeRef.current);
+        }
+      } else {
+        setQueue(nextList);
+        persistSessionNow(nextList, curIdx, posRef.current, playModeRef.current);
+      }
+      showToast('已从播放队列移除');
+    },
+    [isPlaying, persistSessionNow, playAtIndex, showToast]
+  );
+
+  const removeTrackFromUserPlaylist = useCallback(
+    (playlistId: string, trackId: string) => {
+      const pl = storeRef.current.playlists.find((p) => p.id === playlistId);
+      updateStore((prev) => ({
+        ...prev,
+        playlists: prev.playlists.map((p) =>
+          p.id === playlistId ? { ...p, trackIds: p.trackIds.filter((id) => id !== trackId) } : p
+        )
+      }));
+      showToast(pl ? `已从「${pl.name}」移出` : '已从歌单移出');
+    },
+    [showToast, updateStore]
+  );
+
+  const removeTrackFromHistory = useCallback(
+    (trackId: string) => {
+      updateStore((prev) => ({
+        ...prev,
+        historyIds: prev.historyIds.filter((id) => id !== trackId)
+      }));
+      showToast('已删除该条播放记录');
+    },
+    [showToast, updateStore]
   );
 
   // Favorites & User Playlists
@@ -838,14 +923,23 @@ function MainDesktopApp() {
 
   // Play a Radio Station (live FM immediately plays; RSS podcast opens episodes drawer!)
   const playRadioStation = useCallback(
-    async (st: RadioStation) => {
+    async (st: RadioStation, pushOnStack = false) => {
       if (st.isRssPodcast) {
-        setDrawer({ type: 'podcast-episodes', station: st, episodes: [], loading: true });
+        const entry: Exclude<ActiveDrawer, null> = {
+          type: 'podcast-episodes',
+          station: st,
+          episodes: [],
+          loading: true
+        };
+        if (pushOnStack) pushDrawer(entry);
+        else openRootDrawer(entry);
         const eps = await window.mkApi.fetchPodcastEpisodes(st);
-        setDrawer((cur) =>
-          cur?.type === 'podcast-episodes' && cur.station.id === st.id
-            ? { ...cur, episodes: eps, loading: false }
-            : cur
+        setDrawerStack((stack) =>
+          stack.map((cur) =>
+            cur.type === 'podcast-episodes' && cur.station.id === st.id
+              ? { ...cur, episodes: eps, loading: false }
+              : cur
+          )
         );
         return;
       }
@@ -868,7 +962,7 @@ function MainDesktopApp() {
       };
       replaceQueueAndPlay([liveTrack]);
     },
-    [replaceQueueAndPlay]
+    [openRootDrawer, pushDrawer, replaceQueueAndPlay]
   );
 
   const playPodcastEpisode = useCallback(
@@ -1000,7 +1094,7 @@ function MainDesktopApp() {
             className="icon-btn btn-search frosted"
             title={activeTab === 1 ? '搜电台与播客 (Ctrl+K)' : '搜索音乐 (Ctrl+K)'}
             onClick={() =>
-              setDrawer(activeTab === 1 ? { type: 'radio-search', initialTab: 'search' } : { type: 'music-search' })
+              openRootDrawer(activeTab === 1 ? { type: 'radio-search', initialTab: 'search' } : { type: 'music-search' })
             }
             style={{
               width: 40,
@@ -1049,7 +1143,7 @@ function MainDesktopApp() {
           <button
             className="icon-btn btn-spin"
             title="设置、音源与备份"
-            onClick={() => setDrawer({ type: 'settings', initialSection: 'general' })}
+            onClick={() => openRootDrawer({ type: 'settings', initialSection: 'general' })}
             style={{ width: 34, height: 34 }}
           >
             <Settings size={17} />
@@ -1129,23 +1223,25 @@ function MainDesktopApp() {
                 setLoadingOnline(false);
               }}
               onOpenChart={(chart) =>
-                setDrawer({ type: 'track-list', title: chart.title, tracks: chart.previewTracks })
+                openRootDrawer({ type: 'track-list', title: chart.title, tracks: chart.previewTracks })
               }
               onOpenPlaylist={async (pl) => {
-                setDrawer({ type: 'track-list', title: pl.title, tracks: [], loading: true });
+                openRootDrawer({ type: 'track-list', title: pl.title, tracks: [], loading: true });
                 const list = await window.mkApi.fetchPlaylistTracks(
                   pl.id,
                   activePlugin?.id ?? pl.pluginId,
                   pl.sourceKey
                 );
-                setDrawer((cur) =>
-                  cur?.type === 'track-list' && cur.title === pl.title
-                    ? { ...cur, tracks: list, loading: false }
-                    : cur
+                setDrawerStack((stack) =>
+                  stack.map((cur) =>
+                    cur.type === 'track-list' && cur.title === pl.title
+                      ? { ...cur, tracks: list, loading: false }
+                      : cur
+                  )
                 );
               }}
               onReplaceQueue={replaceQueueAndPlay}
-              onOpenPluginManager={() => setDrawer({ type: 'settings', initialSection: 'plugins' })}
+              onOpenPluginManager={() => openRootDrawer({ type: 'settings', initialSection: 'plugins' })}
             />
           </div>
 
@@ -1162,7 +1258,7 @@ function MainDesktopApp() {
               onRefresh={refreshRadios}
               onPlayStation={playRadioStation}
               onToggleFavorite={toggleFavoriteRadio}
-              onOpenAddCustom={() => setDrawer({ type: 'radio-search', initialTab: 'manual' })}
+              onOpenAddCustom={() => openRootDrawer({ type: 'radio-search', initialTab: 'manual' })}
             />
           </div>
 
@@ -1175,26 +1271,30 @@ function MainDesktopApp() {
               localTracks={localTracks}
               isScanning={scanningLocal}
               currentPlayingId={currentTrack?.id ?? null}
+              favoriteIds={favoriteSet}
               onOpenFavorites={() =>
-                setDrawer({
+                openRootDrawer({
                   type: 'track-list',
                   title: `红心收藏 · ${store.favoriteIds.length}`,
-                  tracks: getTracksByIds(store.favoriteIds)
+                  tracks: getTracksByIds(store.favoriteIds),
+                  listKind: 'favorites'
                 })
               }
               onOpenHistory={() =>
-                setDrawer({
+                openRootDrawer({
                   type: 'track-list',
                   title: `播放历史 · ${store.historyIds.length}`,
                   tracks: getTracksByIds(store.historyIds),
-                  isHistory: true
+                  listKind: 'history'
                 })
               }
               onOpenUserPlaylist={(pl) =>
-                setDrawer({
+                openRootDrawer({
                   type: 'track-list',
                   title: `${pl.name} · ${pl.trackIds.length}`,
-                  tracks: getTracksByIds(pl.trackIds)
+                  tracks: getTracksByIds(pl.trackIds),
+                  listKind: 'user-playlist',
+                  playlistId: pl.id
                 })
               }
               onCreatePlaylist={(name) => {
@@ -1250,8 +1350,9 @@ function MainDesktopApp() {
               }}
               onReplaceLocalQueue={replaceQueueAndPlay}
               onPlayTrack={addToQueueAndPlay}
+              onToggleFavorite={toggleFavoriteTrack}
               onEnqueueTrack={enqueueWithoutPlaying}
-              onAddTrackToPlaylist={(t) => setDrawer({ type: 'add-to-playlist', track: t })}
+              onAddTrackToPlaylist={(t) => openRootDrawer({ type: 'add-to-playlist', track: t })}
             />
           </div>
         </div>
@@ -1272,12 +1373,14 @@ function MainDesktopApp() {
           justifyContent: 'center'
         }}
       >
-        {/* Prominent Full-Width Luminous Cover-Adaptive Progress Bar along the top seam (thickened ~1/3!) */}
-        <div style={{ position: 'absolute', left: 0, right: 0, top: -8, zIndex: 2 }}>
+        {/* Prominent Full-Width Luminous Cover-Adaptive Progress Bar along the top seam (symmetrical GPU swell, zero bleed!) */}
+        <div style={{ position: 'absolute', left: 0, right: 0, top: -9, zIndex: 2 }}>
           <LuminousProgressBar
             progress={progressRatio}
             accentHex={accentColors[0]}
             height={5}
+            isDark={isDarkTheme}
+            dockFlush={true}
             isPlaying={isPlaying}
             isLive={Boolean(currentTrack?.isLiveStream)}
             onSeekRatio={(r) => {
@@ -1364,7 +1467,7 @@ function MainDesktopApp() {
                 <button
                   className="icon-btn btn-lift"
                   title="添加到歌单"
-                  onClick={() => setDrawer({ type: 'add-to-playlist', track: currentTrack })}
+                  onClick={() => openRootDrawer({ type: 'add-to-playlist', track: currentTrack })}
                   style={{ width: 34, height: 34, color: 'var(--text-muted)' }}
                 >
                   <ListPlus size={17} />
@@ -1481,29 +1584,28 @@ function MainDesktopApp() {
                   {volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
                 </span>
               </button>
-              <input
-                type="range"
-                className="vol-slider"
-                min={0}
-                max={1}
-                step={0.02}
+              <VolumeSlider
                 value={volume}
-                aria-label="音量"
-                onChange={(e) => {
-                  const v = Number(e.target.value);
+                accentHex={accentColors[0]}
+                isDark={isDarkTheme}
+                width={86}
+                onChange={(v) => {
                   if (v > 0) prevVolRef.current = v;
                   setVolume(v);
                   audioRef.current?.setVolume(v);
                   updateStore((s) => ({ ...s, settings: { ...s.settings, volume: v } }));
                 }}
-                style={{ width: 78 }}
               />
             </div>
 
             <button
               className="icon-btn btn-lift"
               title="播放队列"
-              onClick={() => setDrawer((d) => (d?.type === 'queue' ? null : { type: 'queue' }))}
+              onClick={() =>
+                setDrawerStack((stack) =>
+                  stack.length > 0 && stack[stack.length - 1].type === 'queue' ? [] : [{ type: 'queue' }]
+                )
+              }
               style={{ width: 36, height: 36, color: 'var(--text-muted)' }}
             >
               <ListMusic size={19} />
@@ -1512,477 +1614,545 @@ function MainDesktopApp() {
         </div>
       </footer>
 
-      {/* ==================== RIGHT FROSTED DRAWERS (Silky Enter + Exit + Interruptible!) ==================== */}
-      <DrawerMotionContext.Provider value={drawerVisible}>
-      {renderedDrawer?.type === 'music-search' && (
-        <MusicSearchDrawer
-          query={musicSearchQuery}
-          tracks={musicSearchTracks}
-          albums={musicSearchAlbums}
-          playlists={musicSearchPlaylists}
-          loading={searchingMusic}
-          onSearch={async (q) => {
-            setMusicSearchQuery(q);
-            if (!q.trim()) return;
-            setSearchingMusic(true);
-            const res = await window.mkApi.searchCatalog(
-              q,
-              activePlugin?.id ?? 'default_catalog',
-              activePlugin?.supportedSources ?? []
+      {/* ==================== RIGHT FROSTED DRAWERS (Unified Multi-Layer Push/Pop Stack!) ==================== */}
+      <DrawerStackHost
+        stack={drawerStack}
+        onCloseAll={closeAllDrawers}
+        renderDrawer={(renderedDrawer, depth) => {
+          const canGoBack = depth > 0;
+          if (renderedDrawer.type === 'music-search') {
+            return (
+              <MusicSearchDrawer
+                query={musicSearchQuery}
+                scope={musicSearchScope}
+                tracks={musicSearchTracks}
+                albums={musicSearchAlbums}
+                playlists={musicSearchPlaylists}
+                loading={searchingMusic}
+                favoriteIds={favoriteSet}
+                onChangeScope={setMusicSearchScope}
+                onSearch={async (q) => {
+                  setMusicSearchQuery(q);
+                  if (!q.trim()) return;
+                  setSearchingMusic(true);
+                  const res = await window.mkApi.searchCatalog(
+                    q,
+                    activePlugin?.id ?? 'default_catalog',
+                    activePlugin?.supportedSources ?? []
+                  );
+                  setMusicSearchTracks(res.tracks);
+                  setMusicSearchAlbums(res.albums);
+                  setMusicSearchPlaylists(res.playlists);
+                  setSearchingMusic(false);
+                }}
+                onPlayTrack={addToQueueAndPlay}
+                onToggleFavorite={toggleFavoriteTrack}
+                onEnqueueTrack={enqueueWithoutPlaying}
+                onAddToPlaylist={(t) => pushDrawer({ type: 'add-to-playlist', track: t })}
+                onOpenAlbum={async (a) => {
+                  pushDrawer({ type: 'track-list', title: a.title, tracks: [], loading: true });
+                  const list = await window.mkApi.fetchAlbumTracks(a.id, activePlugin?.id ?? a.pluginId, a.sourceKey);
+                  setDrawerStack((stack) =>
+                    stack.map((cur) =>
+                      cur.type === 'track-list' && cur.title === a.title ? { ...cur, tracks: list, loading: false } : cur
+                    )
+                  );
+                }}
+                onOpenPlaylist={async (p) => {
+                  pushDrawer({ type: 'track-list', title: p.title, tracks: [], loading: true });
+                  const list = await window.mkApi.fetchPlaylistTracks(p.id, activePlugin?.id ?? p.pluginId, p.sourceKey);
+                  setDrawerStack((stack) =>
+                    stack.map((cur) =>
+                      cur.type === 'track-list' && cur.title === p.title ? { ...cur, tracks: list, loading: false } : cur
+                    )
+                  );
+                }}
+                onClose={closeAllDrawers}
+              />
             );
-            setMusicSearchTracks(res.tracks);
-            setMusicSearchAlbums(res.albums);
-            setMusicSearchPlaylists(res.playlists);
-            setSearchingMusic(false);
-          }}
-          onPlayTrack={addToQueueAndPlay}
-          onEnqueueTrack={enqueueWithoutPlaying}
-          onAddToPlaylist={(t) => setDrawer({ type: 'add-to-playlist', track: t })}
-          onOpenAlbum={async (a) => {
-            setDrawer({ type: 'track-list', title: a.title, tracks: [], loading: true });
-            const list = await window.mkApi.fetchAlbumTracks(a.id, activePlugin?.id ?? a.pluginId, a.sourceKey);
-            setDrawer((cur) =>
-              cur?.type === 'track-list' && cur.title === a.title ? { ...cur, tracks: list, loading: false } : cur
-            );
-          }}
-          onOpenPlaylist={async (p) => {
-            setDrawer({ type: 'track-list', title: p.title, tracks: [], loading: true });
-            const list = await window.mkApi.fetchPlaylistTracks(p.id, activePlugin?.id ?? p.pluginId, p.sourceKey);
-            setDrawer((cur) =>
-              cur?.type === 'track-list' && cur.title === p.title ? { ...cur, tracks: list, loading: false } : cur
-            );
-          }}
-          onClose={() => setDrawer(null)}
-        />
-      )}
-
-      {renderedDrawer?.type === 'radio-search' && (
-        <RadioSearchDrawer
-          initialTab={renderedDrawer.initialTab}
-          allStations={allStationsMerged}
-          builtInRadios={builtInRadios}
-          customRadios={store.customRadios}
-          podcastResults={podcastSearchResults}
-          isSearchingPodcasts={searchingPodcasts}
-          onSearchPodcasts={async (q) => {
-            if (!q.trim()) return;
-            setSearchingPodcasts(true);
-            const res = await window.mkApi.searchOnlinePodcasts(q);
-            setPodcastSearchResults(res);
-            setSearchingPodcasts(false);
-          }}
-          onPlayStation={(st) => {
-            if (!st.isRssPodcast) setDrawer(null);
-            playRadioStation(st);
-          }}
-          onPreviewPodcast={(item) => {
-            const temp: RadioStation = {
-              id: `preview_${item.id}`,
-              name: item.name,
-              subtitle: [item.artist, item.genre].filter(Boolean).join(' · '),
-              category: item.suggestedCategory,
-              streamUrl: item.feedUrl,
-              isRssPodcast: true,
-              coverUrl: item.coverUrl,
-              accentHexStart: 0xff233044,
-              accentHexEnd: 0xff4c6a88,
-              isCustom: false,
-              regionLabel: '全国',
-              subCategory: '',
-              latestEpisodeTitle: null,
-              latestDateText: null,
-              latestTimestampMs: 0
-            };
-            playRadioStation(temp);
-          }}
-          onToggleSubscribePodcast={(item, overrideCat) => {
-            const norm = (u: string) => u.trim().toLowerCase().replace(/^https?:\/\//, '').split('?')[0];
-            const k = norm(item.feedUrl);
-            if (builtInRadios.some((r) => norm(r.streamUrl) === k)) {
-              showToast(`内置频道已收录：${item.name}`);
-              return;
-            }
-            const existing = store.customRadios.find((r) => norm(r.streamUrl) === k);
-            if (existing) {
-              updateStore((s) => ({
-                ...s,
-                customRadios: s.customRadios.filter((r) => r.id !== existing.id)
-              }));
-              showToast(`已取消订阅：${existing.name}`);
-              return;
-            }
-            const cat = overrideCat ?? item.suggestedCategory;
-            const st: RadioStation = {
-              id: `pod_${item.id}_${Date.now().toString(36).slice(-4)}`,
-              name: item.name,
-              subtitle: [item.artist, item.genre].filter(Boolean).join(' · ') || '在线订阅播客',
-              category: cat,
-              streamUrl: item.feedUrl,
-              isRssPodcast: true,
-              coverUrl: item.coverUrl,
-              accentHexStart: 0xff233044,
-              accentHexEnd: 0xff4c6a88,
-              isCustom: true,
-              regionLabel: '全国',
-              subCategory: '',
-              latestEpisodeTitle: null,
-              latestDateText: null,
-              latestTimestampMs: Date.now()
-            };
-            updateStore((s) => ({ ...s, customRadios: [st, ...s.customRadios] }));
-            showToast(`已订阅：${st.name}`);
-          }}
-          onAddCustomRadio={(name, rawUrl, cat, isRss) => {
-            const xmMatch = /^https?:\/\/(?:www\.|m\.)?ximalaya\.com\/album\/(\d+)\/?(?:\?.*)?$/i.exec(rawUrl);
-            const finalUrl = xmMatch ? `https://www.ximalaya.com/album/${xmMatch[1]}.xml` : rawUrl;
-            const finalRss = isRss || Boolean(xmMatch) || /\.(xml|rss)$/i.test(finalUrl) || /\/(rss|feed)$/i.test(finalUrl);
-            const st: RadioStation = {
-              id: `custom_${Date.now().toString(36)}`,
-              name,
-              subtitle: finalRss ? '自定义 RSS 播客源' : '自定义直播电台',
-              category: cat,
-              streamUrl: finalUrl,
-              isRssPodcast: finalRss,
-              coverUrl: null,
-              accentHexStart: 0xff233044,
-              accentHexEnd: 0xff4c6a88,
-              isCustom: true,
-              regionLabel: '国内',
-              subCategory: '',
-              latestEpisodeTitle: null,
-              latestDateText: null,
-              latestTimestampMs: Date.now()
-            };
-            updateStore((s) => ({ ...s, customRadios: [st, ...s.customRadios] }));
-            showToast(`已添加：${name}`);
-          }}
-          onClose={() => setDrawer(null)}
-        />
-      )}
-
-      {renderedDrawer?.type === 'track-list' && (
-        <TrackListDrawer
-          title={renderedDrawer.title}
-          tracks={renderedDrawer.tracks}
-          loading={renderedDrawer.loading}
-          currentPlayingId={currentTrack?.id ?? null}
-          onReplaceAll={() => replaceQueueAndPlay(renderedDrawer.tracks)}
-          onClearAll={
-            renderedDrawer.isHistory
-              ? () => {
-                  updateStore((s) => ({ ...s, historyIds: [] }));
-                  setDrawer(null);
-                  showToast('已清空播放历史');
-                }
-              : undefined
           }
-          onPlayTrack={addToQueueAndPlay}
-          onEnqueueTrack={enqueueWithoutPlaying}
-          onAddToPlaylist={(t) => setDrawer({ type: 'add-to-playlist', track: t })}
-          onClose={() => setDrawer(null)}
-        />
-      )}
 
-      {renderedDrawer?.type === 'podcast-episodes' && (
-        <PodcastEpisodesDrawer
-          station={renderedDrawer.station}
-          episodes={renderedDrawer.episodes}
-          loading={renderedDrawer.loading}
-          onPlayEpisode={(ep) => {
-            playPodcastEpisode(ep, renderedDrawer.episodes);
-            setDrawer(null);
-          }}
-          onUnsubscribe={
-            renderedDrawer.station.isCustom
-              ? () => {
-                  const target = renderedDrawer.station;
-                  updateStore((s) => ({
-                    ...s,
-                    customRadios: s.customRadios.filter((r) => r.id !== target.id),
-                    favoriteRadioIds: s.favoriteRadioIds.filter((id) => id !== target.id)
+          if (renderedDrawer.type === 'radio-search') {
+            return (
+              <RadioSearchDrawer
+                initialTab={renderedDrawer.initialTab}
+                allStations={allStationsMerged}
+                builtInRadios={builtInRadios}
+                customRadios={store.customRadios}
+                podcastResults={podcastSearchResults}
+                isSearchingPodcasts={searchingPodcasts}
+                onSearchPodcasts={async (q) => {
+                  if (!q.trim()) return;
+                  setSearchingPodcasts(true);
+                  const res = await window.mkApi.searchOnlinePodcasts(q);
+                  setPodcastSearchResults(res);
+                  setSearchingPodcasts(false);
+                }}
+                onPlayStation={(st) => {
+                  if (!st.isRssPodcast) closeAllDrawers();
+                  playRadioStation(st, st.isRssPodcast);
+                }}
+                onPreviewPodcast={(item) => {
+                  const temp: RadioStation = {
+                    id: `preview_${item.id}`,
+                    name: item.name,
+                    subtitle: [item.artist, item.genre].filter(Boolean).join(' · '),
+                    category: item.suggestedCategory,
+                    streamUrl: item.feedUrl,
+                    isRssPodcast: true,
+                    coverUrl: item.coverUrl,
+                    accentHexStart: 0xff233044,
+                    accentHexEnd: 0xff4c6a88,
+                    isCustom: false,
+                    regionLabel: '全国',
+                    subCategory: '',
+                    latestEpisodeTitle: null,
+                    latestDateText: null,
+                    latestTimestampMs: 0
+                  };
+                  playRadioStation(temp, true);
+                }}
+                onToggleSubscribePodcast={(item, overrideCat) => {
+                  const norm = (u: string) => u.trim().toLowerCase().replace(/^https?:\/\//, '').split('?')[0];
+                  const k = norm(item.feedUrl);
+                  if (builtInRadios.some((r) => norm(r.streamUrl) === k)) {
+                    showToast(`内置频道已收录：${item.name}`);
+                    return;
+                  }
+                  const existing = store.customRadios.find((r) => norm(r.streamUrl) === k);
+                  if (existing) {
+                    updateStore((s) => ({
+                      ...s,
+                      customRadios: s.customRadios.filter((r) => r.id !== existing.id)
+                    }));
+                    showToast(`已取消订阅：${existing.name}`);
+                    return;
+                  }
+                  const cat = overrideCat ?? item.suggestedCategory;
+                  const st: RadioStation = {
+                    id: `pod_${item.id}_${Date.now().toString(36).slice(-4)}`,
+                    name: item.name,
+                    subtitle: [item.artist, item.genre].filter(Boolean).join(' · ') || '在线订阅播客',
+                    category: cat,
+                    streamUrl: item.feedUrl,
+                    isRssPodcast: true,
+                    coverUrl: item.coverUrl,
+                    accentHexStart: 0xff233044,
+                    accentHexEnd: 0xff4c6a88,
+                    isCustom: true,
+                    regionLabel: '全国',
+                    subCategory: '',
+                    latestEpisodeTitle: null,
+                    latestDateText: null,
+                    latestTimestampMs: Date.now()
+                  };
+                  updateStore((s) => ({ ...s, customRadios: [st, ...s.customRadios] }));
+                  showToast(`已订阅：${st.name}`);
+                }}
+                onAddCustomRadio={(name, rawUrl, cat, isRss) => {
+                  const xmMatch = /^https?:\/\/(?:www\.|m\.)?ximalaya\.com\/album\/(\d+)\/?(?:\?.*)?$/i.exec(rawUrl);
+                  const finalUrl = xmMatch ? `https://www.ximalaya.com/album/${xmMatch[1]}.xml` : rawUrl;
+                  const finalRss = isRss || Boolean(xmMatch) || /\.(xml|rss)$/i.test(finalUrl) || /\/(rss|feed)$/i.test(finalUrl);
+                  const st: RadioStation = {
+                    id: `custom_${Date.now().toString(36)}`,
+                    name,
+                    subtitle: finalRss ? '自定义 RSS 播客源' : '自定义直播电台',
+                    category: cat,
+                    streamUrl: finalUrl,
+                    isRssPodcast: finalRss,
+                    coverUrl: null,
+                    accentHexStart: 0xff233044,
+                    accentHexEnd: 0xff4c6a88,
+                    isCustom: true,
+                    regionLabel: '国内',
+                    subCategory: '',
+                    latestEpisodeTitle: null,
+                    latestDateText: null,
+                    latestTimestampMs: Date.now()
+                  };
+                  updateStore((s) => ({ ...s, customRadios: [st, ...s.customRadios] }));
+                  showToast(`已添加：${name}`);
+                }}
+                onClose={closeAllDrawers}
+              />
+            );
+          }
+
+          if (renderedDrawer.type === 'track-list') {
+            const kind = renderedDrawer.listKind;
+            const userPl =
+              kind === 'user-playlist' && renderedDrawer.playlistId
+                ? store.playlists.find((p) => p.id === renderedDrawer.playlistId) ?? null
+                : null;
+            const liveTracks =
+              kind === 'favorites'
+                ? getTracksByIds(store.favoriteIds)
+                : kind === 'history'
+                  ? getTracksByIds(store.historyIds)
+                  : kind === 'user-playlist' && userPl
+                    ? getTracksByIds(userPl.trackIds)
+                    : renderedDrawer.tracks;
+            const liveTitle =
+              kind === 'favorites'
+                ? `红心收藏 · ${liveTracks.length}`
+                : kind === 'history'
+                  ? `播放历史 · ${liveTracks.length}`
+                  : kind === 'user-playlist' && userPl
+                    ? `${userPl.name} · ${liveTracks.length}`
+                    : renderedDrawer.title;
+            return (
+              <TrackListDrawer
+                title={liveTitle}
+                tracks={liveTracks}
+                loading={renderedDrawer.loading}
+                currentPlayingId={currentTrack?.id ?? null}
+                favoriteIds={favoriteSet}
+                isFavoritesList={kind === 'favorites'}
+                removeLabel={
+                  kind === 'user-playlist'
+                    ? '从当前歌单移出'
+                    : kind === 'history'
+                      ? '删除此条记录'
+                      : '移除歌曲'
+                }
+                onReplaceAll={() => replaceQueueAndPlay(liveTracks)}
+                onClearAll={
+                  kind === 'history'
+                    ? () => {
+                        updateStore((s) => ({ ...s, historyIds: [] }));
+                        closeAllDrawers();
+                        showToast('已清空播放历史');
+                      }
+                    : undefined
+                }
+                onPlayTrack={addToQueueAndPlay}
+                onToggleFavorite={toggleFavoriteTrack}
+                onEnqueueTrack={enqueueWithoutPlaying}
+                onAddToPlaylist={(t) => pushDrawer({ type: 'add-to-playlist', track: t })}
+                onRemoveTrack={
+                  kind === 'user-playlist' && renderedDrawer.playlistId
+                    ? (t) => removeTrackFromUserPlaylist(renderedDrawer.playlistId!, t.id)
+                    : kind === 'history'
+                      ? (t) => removeTrackFromHistory(t.id)
+                      : undefined
+                }
+                onBack={canGoBack ? popDrawer : undefined}
+                onClose={closeAllDrawers}
+              />
+            );
+          }
+
+          if (renderedDrawer.type === 'podcast-episodes') {
+            return (
+              <PodcastEpisodesDrawer
+                station={renderedDrawer.station}
+                episodes={renderedDrawer.episodes}
+                loading={renderedDrawer.loading}
+                onPlayEpisode={(ep) => {
+                  playPodcastEpisode(ep, renderedDrawer.episodes);
+                  closeAllDrawers();
+                }}
+                onUnsubscribe={
+                  renderedDrawer.station.isCustom
+                    ? () => {
+                        const target = renderedDrawer.station;
+                        updateStore((s) => ({
+                          ...s,
+                          customRadios: s.customRadios.filter((r) => r.id !== target.id),
+                          favoriteRadioIds: s.favoriteRadioIds.filter((id) => id !== target.id)
+                        }));
+                        popDrawer();
+                        showToast(`已取消订阅：${target.name}`);
+                      }
+                    : undefined
+                }
+                onBack={canGoBack ? popDrawer : undefined}
+                onClose={closeAllDrawers}
+              />
+            );
+          }
+
+          if (renderedDrawer.type === 'queue') {
+            return (
+              <TrackListDrawer
+                title={`播放队列 · ${queue.length}`}
+                tracks={queue}
+                currentPlayingId={currentTrack?.id ?? null}
+                favoriteIds={favoriteSet}
+                width={408}
+                removeLabel="从播放队列移除"
+                onClearAll={() => {
+                  audioRef.current?.stop();
+                  setQueue([]);
+                  setCurrentIndex(-1);
+                  setIsPlaying(false);
+                  setPositionMs(0);
+                  setDurationMs(0);
+                  persistSessionNow([], -1, 0, playModeRef.current);
+                }}
+                onPlayTrack={(t) => {
+                  const idx = queue.findIndex((x) => x.id === t.id);
+                  if (idx >= 0) playAtIndex(queue, idx, 0);
+                }}
+                onToggleFavorite={toggleFavoriteTrack}
+                onAddToPlaylist={(t) => pushDrawer({ type: 'add-to-playlist', track: t })}
+                onRemoveTrack={(t) => removeTrackFromQueue(t.id)}
+                onClose={closeAllDrawers}
+              />
+            );
+          }
+
+          if (renderedDrawer.type === 'add-to-playlist') {
+            return (
+              <AddToPlaylistDrawer
+                track={renderedDrawer.track}
+                playlists={store.playlists}
+                onToggleInPlaylist={(plId, track) => {
+                  updateStore((prev) => {
+                    const hasCached = prev.cachedTracks.some((t) => t.id === track.id);
+                    const playlists = prev.playlists.map((p) => {
+                      if (p.id !== plId) return p;
+                      const exists = p.trackIds.includes(track.id);
+                      return {
+                        ...p,
+                        trackIds: exists ? p.trackIds.filter((id) => id !== track.id) : [track.id, ...p.trackIds]
+                      };
+                    });
+                    return {
+                      ...prev,
+                      playlists,
+                      cachedTracks: hasCached ? prev.cachedTracks : [track, ...prev.cachedTracks]
+                    };
+                  });
+                  showToast('已更新歌单');
+                }}
+                onCreateAndAdd={(name, track) => {
+                  const pl: UserPlaylist = {
+                    id: `pl_${Date.now().toString(36)}`,
+                    name,
+                    trackIds: [track.id],
+                    createdAtMs: Date.now()
+                  };
+                  updateStore((prev) => ({
+                    ...prev,
+                    playlists: [pl, ...prev.playlists],
+                    cachedTracks: prev.cachedTracks.some((t) => t.id === track.id)
+                      ? prev.cachedTracks
+                      : [track, ...prev.cachedTracks]
                   }));
-                  setDrawer(null);
-                  showToast(`已取消订阅：${target.name}`);
-                }
-              : undefined
-          }
-          onClose={() => setDrawer(null)}
-        />
-      )}
-
-      {renderedDrawer?.type === 'queue' && (
-        <TrackListDrawer
-          title={`播放队列 · ${queue.length}`}
-          tracks={queue}
-          currentPlayingId={currentTrack?.id ?? null}
-          width={356}
-          onClearAll={() => {
-            audioRef.current?.stop();
-            setQueue([]);
-            setCurrentIndex(-1);
-            setIsPlaying(false);
-            setPositionMs(0);
-            setDurationMs(0);
-            persistSessionNow([], -1, 0, playModeRef.current);
-          }}
-          onPlayTrack={(t) => {
-            const idx = queue.findIndex((x) => x.id === t.id);
-            if (idx >= 0) playAtIndex(queue, idx, 0);
-          }}
-          onAddToPlaylist={(t) => setDrawer({ type: 'add-to-playlist', track: t })}
-          onClose={() => setDrawer(null)}
-        />
-      )}
-
-      {renderedDrawer?.type === 'add-to-playlist' && (
-        <AddToPlaylistDrawer
-          track={renderedDrawer.track}
-          playlists={store.playlists}
-          onToggleInPlaylist={(plId, track) => {
-            updateStore((prev) => {
-              const hasCached = prev.cachedTracks.some((t) => t.id === track.id);
-              const playlists = prev.playlists.map((p) => {
-                if (p.id !== plId) return p;
-                const exists = p.trackIds.includes(track.id);
-                return {
-                  ...p,
-                  trackIds: exists ? p.trackIds.filter((id) => id !== track.id) : [track.id, ...p.trackIds]
-                };
-              });
-              return {
-                ...prev,
-                playlists,
-                cachedTracks: hasCached ? prev.cachedTracks : [track, ...prev.cachedTracks]
-              };
-            });
-            showToast('已更新歌单');
-          }}
-          onCreateAndAdd={(name, track) => {
-            const pl: UserPlaylist = {
-              id: `pl_${Date.now().toString(36)}`,
-              name,
-              trackIds: [track.id],
-              createdAtMs: Date.now()
-            };
-            updateStore((prev) => ({
-              ...prev,
-              playlists: [pl, ...prev.playlists],
-              cachedTracks: prev.cachedTracks.some((t) => t.id === track.id)
-                ? prev.cachedTracks
-                : [track, ...prev.cachedTracks]
-            }));
-            setDrawer(null);
-            showToast(`已创建「${name}」并加入歌曲`);
-          }}
-          onClose={() => setDrawer(null)}
-        />
-      )}
-
-      {renderedDrawer?.type === 'settings' && (
-        <SettingsDrawer
-          initialSection={renderedDrawer.initialSection}
-          themeMode={store.settings.themeMode}
-          closeToTray={store.settings.closeToTray !== false}
-          autoBackupPath={store.settings.autoBackupUri}
-          cloudAccount={cloudAccount}
-          cloudSyncing={cloudSyncing}
-          plugins={store.plugins}
-          activePluginId={activePlugin?.id ?? null}
-          pluginImportStatus={pluginStatus}
-          onSetTheme={(m: ThemeMode) =>
-            updateStore((s) => ({ ...s, settings: { ...s.settings, themeMode: m } }))
-          }
-          onSetCloseToTray={(v) =>
-            updateStore((s) => ({ ...s, settings: { ...s.settings, closeToTray: v } }))
-          }
-          onCloudSignIn={async (acc, pwd) => {
-            const res = await window.mkApi.cloudSignIn(acc, pwd);
-            if (!res.ok || !res.account) return res.error || '登录失败';
-            setCloudAccount(res.account);
-            setCloudSyncing(true);
-            const inspect = await window.mkApi.cloudInspect(storeRef.current);
-            if (inspect.ok && inspect.hasCloudData && inspect.hasLocalData) {
-              // Both local & cloud have data -> ask user whether to merge or overwrite local with cloud!
-              setCloudSyncing(false);
-              setSyncChoicePrompt({
-                displayName: res.account.displayName,
-                localStats: inspect.localStats,
-                cloudStats: inspect.cloudStats
-              });
-              return null;
-            }
-            const syncMode = inspect.ok && inspect.hasCloudData ? 'overwrite' : 'push';
-            const syncRes = await window.mkApi.cloudSync(storeRef.current, syncMode);
-            setCloudSyncing(false);
-            if (syncRes.account !== undefined) setCloudAccount(syncRes.account);
-            if (syncRes.ok && syncRes.store) {
-              storeRef.current = syncRes.store;
-              setStore(syncRes.store);
-            }
-            showToast(
-              syncMode === 'overwrite'
-                ? `欢迎回来，${res.account.displayName}（已同步云端数据）`
-                : `欢迎回来，${res.account.displayName}（本地数据已同步至云端）`
+                  popDrawer();
+                  showToast(`已创建「${name}」并加入歌曲`);
+                }}
+                onBack={popDrawer}
+                onClose={closeAllDrawers}
+              />
             );
-            return null;
-          }}
-          onCloudSignUp={async (acc, pwd) => {
-            const res = await window.mkApi.cloudSignUp(acc, pwd);
-            if (!res.ok || !res.account) return res.error || '注册失败';
-            setCloudAccount(res.account);
-            setCloudSyncing(true);
-            const syncRes = await window.mkApi.cloudSync(storeRef.current, 'push');
-            setCloudSyncing(false);
-            if (syncRes.account !== undefined) setCloudAccount(syncRes.account);
-            showToast(`注册成功，${res.account.displayName}（本地数据已同步至云端）`);
-            return null;
-          }}
-          onCloudSignOut={async () => {
-            await window.mkApi.cloudSignOut();
-            setCloudAccount(null);
-            showToast('已退出云账号');
-          }}
-          onCloudSyncNow={async () => {
-            setCloudSyncing(true);
-            const res = await window.mkApi.cloudSync(storeRef.current, 'auto');
-            setCloudSyncing(false);
-            if (res.account !== undefined) setCloudAccount(res.account);
-            if (!res.ok) {
-              showToast(res.error || '同步失败');
-              return;
-            }
-            if (res.store && (res.action === 'pulled' || res.action === 'merged')) {
-              storeRef.current = res.store;
-              setStore(res.store);
-              showToast('已从云端同步最新数据');
-            } else {
-              showToast('已同步至云端');
-            }
-          }}
-          onExportBackup={async () => {
-            const res = await window.mkApi.exportBackup(storeRef.current);
-            if (res.ok && res.path) {
-              updateStore((s) => ({ ...s, settings: { ...s.settings, autoBackupUri: res.path } }));
-              showToast('备份已导出并开启自动同步（可直接导入手机版）');
-            }
-          }}
-          onImportBackup={async () => {
-            const res = await window.mkApi.importBackup();
-            if (res.ok && res.store) {
-              storeRef.current = res.store;
-              setStore(res.store);
-              showToast(
-                `导入成功：${res.stats?.favs ?? 0} 首收藏 · ${res.stats?.playlists ?? 0} 个歌单 · ${res.stats?.plugins ?? 0} 个音源`
-              );
-            } else if (res.error) {
-              showToast(`导入失败：${res.error}`);
-            }
-          }}
-          onPickPluginFile={async () => {
-            const p = await window.mkApi.pickPluginFile();
-            if (!p) return;
-            updateStore((s) => ({
-              ...s,
-              plugins: [p, ...s.plugins],
-              settings: { ...s.settings, activeOnlinePluginId: p.id }
-            }));
-            showToast(`已导入音源：${p.name}`);
-          }}
-          onImportPluginUrl={async (url) => {
-            setPluginStatus('正在导入音源...');
-            const imported = await window.mkApi.importPluginsFromUrl(url);
-            setPluginStatus(null);
-            if (imported.length === 0) {
-              showToast('未解析到有效音源脚本');
-              return;
-            }
-            updateStore((s) => {
-              const seenNameVer = new Set(
-                s.plugins.map((p) => `${p.name.trim().toLowerCase()}@${p.version.trim().toLowerCase()}`)
-              );
-              const seenContent = new Set(s.plugins.map((p) => p.scriptContent.trim()));
-              const fresh = imported.filter((p) => {
-                const nv = `${p.name.trim().toLowerCase()}@${p.version.trim().toLowerCase()}`;
-                const content = p.scriptContent.trim();
-                if (seenNameVer.has(nv) || seenContent.has(content)) return false;
-                seenNameVer.add(nv);
-                seenContent.add(content);
-                return true;
-              });
-              const merged = [...fresh, ...s.plugins];
-              return {
-                ...s,
-                plugins: merged,
-                settings: {
-                  ...s.settings,
-                  activeOnlinePluginId: s.settings.activeOnlinePluginId ?? merged[0]?.id ?? null
+          }
+
+          return (
+            <SettingsDrawer
+              initialSection={renderedDrawer.initialSection}
+              themeMode={store.settings.themeMode}
+              closeToTray={store.settings.closeToTray !== false}
+              autoBackupPath={store.settings.autoBackupUri}
+              cloudAccount={cloudAccount}
+              cloudSyncing={cloudSyncing}
+              plugins={store.plugins}
+              activePluginId={activePlugin?.id ?? null}
+              pluginImportStatus={pluginStatus}
+              onSetTheme={(m: ThemeMode) =>
+                updateStore((s) => ({ ...s, settings: { ...s.settings, themeMode: m } }))
+              }
+              onSetCloseToTray={(v) =>
+                updateStore((s) => ({ ...s, settings: { ...s.settings, closeToTray: v } }))
+              }
+              onCloudSignIn={async (acc, pwd) => {
+                const res = await window.mkApi.cloudSignIn(acc, pwd);
+                if (!res.ok || !res.account) return res.error || '登录失败';
+                setCloudAccount(res.account);
+                setCloudSyncing(true);
+                const inspect = await window.mkApi.cloudInspect(storeRef.current);
+                if (inspect.ok && inspect.hasCloudData && inspect.hasLocalData) {
+                  setCloudSyncing(false);
+                  setSyncChoicePrompt({
+                    displayName: res.account.displayName,
+                    localStats: inspect.localStats,
+                    cloudStats: inspect.cloudStats
+                  });
+                  return null;
                 }
-              };
-            });
-            showToast(`导入并去重完成，新增 ${imported.length} 个音源`);
-          }}
-          onSelectPlugin={(id) => {
-            updateStore((s) => ({ ...s, settings: { ...s.settings, activeOnlinePluginId: id } }));
-            showToast('已切换当前音源');
-          }}
-          onTogglePlugin={(id) => {
-            updateStore((s) => ({
-              ...s,
-              plugins: s.plugins.map((p) => (p.id === id ? { ...p, enabled: !p.enabled } : p))
-            }));
-          }}
-          onDeletePlugin={(id) => {
-            updateStore((s) => ({
-              ...s,
-              plugins: s.plugins.filter((p) => p.id !== id)
-            }));
-          }}
-          onTestPlugin={async (p) => {
-            setPluginStatus(`正在测试：${p.name}...`);
-            const res = await window.mkApi.testPlugin(p);
-            setPluginStatus(null);
-            showToast(`${p.name}：${res.alive ? '可用 ✓' : res.detail}`);
-          }}
-          onBatchTestPlugins={async () => {
-            const list = storeRef.current.plugins;
-            if (list.length === 0) return;
-            let done = 0;
-            const aliveIds = new Set<string>();
-            setPluginStatus(`测活中 (0/${list.length})...`);
-            await Promise.all(
-              list.map(async (p) => {
+                const syncMode = inspect.ok && inspect.hasCloudData ? 'overwrite' : 'push';
+                const syncRes = await window.mkApi.cloudSync(storeRef.current, syncMode);
+                setCloudSyncing(false);
+                if (syncRes.account !== undefined) setCloudAccount(syncRes.account);
+                if (syncRes.ok && syncRes.store) {
+                  storeRef.current = syncRes.store;
+                  setStore(syncRes.store);
+                }
+                showToast(
+                  syncMode === 'overwrite'
+                    ? `欢迎回来，${res.account.displayName}（已同步云端数据）`
+                    : `欢迎回来，${res.account.displayName}（本地数据已同步至云端）`
+                );
+                return null;
+              }}
+              onCloudSignUp={async (acc, pwd) => {
+                const res = await window.mkApi.cloudSignUp(acc, pwd);
+                if (!res.ok || !res.account) return res.error || '注册失败';
+                setCloudAccount(res.account);
+                setCloudSyncing(true);
+                const syncRes = await window.mkApi.cloudSync(storeRef.current, 'push');
+                setCloudSyncing(false);
+                if (syncRes.account !== undefined) setCloudAccount(syncRes.account);
+                showToast(`注册成功，${res.account.displayName}（本地数据已同步至云端）`);
+                return null;
+              }}
+              onCloudSignOut={async () => {
+                await window.mkApi.cloudSignOut();
+                setCloudAccount(null);
+                showToast('已退出云账号');
+              }}
+              onCloudSyncNow={async () => {
+                setCloudSyncing(true);
+                const res = await window.mkApi.cloudSync(storeRef.current, 'auto');
+                setCloudSyncing(false);
+                if (res.account !== undefined) setCloudAccount(res.account);
+                if (!res.ok) {
+                  showToast(res.error || '同步失败');
+                  return;
+                }
+                if (res.store && (res.action === 'pulled' || res.action === 'merged')) {
+                  storeRef.current = res.store;
+                  setStore(res.store);
+                  showToast('已从云端同步最新数据');
+                } else {
+                  showToast('已同步至云端');
+                }
+              }}
+              onExportBackup={async () => {
+                const res = await window.mkApi.exportBackup(storeRef.current);
+                if (res.ok && res.path) {
+                  updateStore((s) => ({ ...s, settings: { ...s.settings, autoBackupUri: res.path } }));
+                  showToast('备份已导出并开启自动同步（可直接导入手机版）');
+                }
+              }}
+              onImportBackup={async () => {
+                const res = await window.mkApi.importBackup();
+                if (res.ok && res.store) {
+                  storeRef.current = res.store;
+                  setStore(res.store);
+                  showToast(
+                    `导入成功：${res.stats?.favs ?? 0} 首收藏 · ${res.stats?.playlists ?? 0} 个歌单 · ${res.stats?.plugins ?? 0} 个音源`
+                  );
+                } else if (res.error) {
+                  showToast(`导入失败：${res.error}`);
+                }
+              }}
+              onPickPluginFile={async () => {
+                const p = await window.mkApi.pickPluginFile();
+                if (!p) return;
+                updateStore((s) => ({
+                  ...s,
+                  plugins: [p, ...s.plugins],
+                  settings: { ...s.settings, activeOnlinePluginId: p.id }
+                }));
+                showToast(`已导入音源：${p.name}`);
+              }}
+              onImportPluginUrl={async (url) => {
+                setPluginStatus('正在导入音源...');
+                const imported = await window.mkApi.importPluginsFromUrl(url);
+                setPluginStatus(null);
+                if (imported.length === 0) {
+                  showToast('未解析到有效音源脚本');
+                  return;
+                }
+                updateStore((s) => {
+                  const seenNameVer = new Set(
+                    s.plugins.map((p) => `${p.name.trim().toLowerCase()}@${p.version.trim().toLowerCase()}`)
+                  );
+                  const seenContent = new Set(s.plugins.map((p) => p.scriptContent.trim()));
+                  const fresh = imported.filter((p) => {
+                    const nv = `${p.name.trim().toLowerCase()}@${p.version.trim().toLowerCase()}`;
+                    const content = p.scriptContent.trim();
+                    if (seenNameVer.has(nv) || seenContent.has(content)) return false;
+                    seenNameVer.add(nv);
+                    seenContent.add(content);
+                    return true;
+                  });
+                  const merged = [...fresh, ...s.plugins];
+                  return {
+                    ...s,
+                    plugins: merged,
+                    settings: {
+                      ...s.settings,
+                      activeOnlinePluginId: s.settings.activeOnlinePluginId ?? merged[0]?.id ?? null
+                    }
+                  };
+                });
+                showToast(`导入并去重完成，新增 ${imported.length} 个音源`);
+              }}
+              onSelectPlugin={(id) => {
+                updateStore((s) => ({ ...s, settings: { ...s.settings, activeOnlinePluginId: id } }));
+                showToast('已切换当前音源');
+              }}
+              onTogglePlugin={(id) => {
+                updateStore((s) => ({
+                  ...s,
+                  plugins: s.plugins.map((p) => (p.id === id ? { ...p, enabled: !p.enabled } : p))
+                }));
+              }}
+              onDeletePlugin={(id) => {
+                updateStore((s) => ({
+                  ...s,
+                  plugins: s.plugins.filter((p) => p.id !== id)
+                }));
+              }}
+              onTestPlugin={async (p) => {
+                setPluginStatus(`正在测试：${p.name}...`);
                 const res = await window.mkApi.testPlugin(p);
-                if (res.alive) aliveIds.add(p.id);
-                done++;
-                setPluginStatus(`测活中 (${done}/${list.length})...`);
-              })
-            );
-            setPluginStatus(null);
-            updateStore((s) => {
-              // Sort alive (enabled) plugins to the very top, keeping dead ones neatly below!
-              const aliveList = s.plugins
-                .filter((p) => aliveIds.has(p.id))
-                .map((p) => ({ ...p, enabled: true }));
-              const deadList = s.plugins
-                .filter((p) => !aliveIds.has(p.id))
-                .map((p) => ({ ...p, enabled: false }));
-              const next = [...aliveList, ...deadList];
-              urlCacheRef.current.clear();
-              return {
-                ...s,
-                plugins: next,
-                settings: {
-                  ...s.settings,
-                  activeOnlinePluginId: aliveList[0]?.id ?? s.settings.activeOnlinePluginId
-                }
-              };
-            });
-            showToast(`测活完成：${aliveIds.size} / ${list.length} 个音源可用`);
-          }}
-          onClose={() => setDrawer(null)}
-        />
-      )}
-      </DrawerMotionContext.Provider>
+                setPluginStatus(null);
+                showToast(`${p.name}：${res.alive ? '可用 ✓' : res.detail}`);
+              }}
+              onBatchTestPlugins={async () => {
+                const list = storeRef.current.plugins;
+                if (list.length === 0) return;
+                let done = 0;
+                const aliveIds = new Set<string>();
+                setPluginStatus(`测活中 (0/${list.length})...`);
+                await Promise.all(
+                  list.map(async (p) => {
+                    const res = await window.mkApi.testPlugin(p);
+                    if (res.alive) aliveIds.add(p.id);
+                    done++;
+                    setPluginStatus(`测活中 (${done}/${list.length})...`);
+                  })
+                );
+                setPluginStatus(null);
+                updateStore((s) => {
+                  const aliveList = s.plugins
+                    .filter((p) => aliveIds.has(p.id))
+                    .map((p) => ({ ...p, enabled: true }));
+                  const deadList = s.plugins
+                    .filter((p) => !aliveIds.has(p.id))
+                    .map((p) => ({ ...p, enabled: false }));
+                  const next = [...aliveList, ...deadList];
+                  urlCacheRef.current.clear();
+                  return {
+                    ...s,
+                    plugins: next,
+                    settings: {
+                      ...s.settings,
+                      activeOnlinePluginId: aliveList[0]?.id ?? s.settings.activeOnlinePluginId
+                    }
+                  };
+                });
+                showToast(`测活完成：${aliveIds.size} / ${list.length} 个音源可用`);
+              }}
+              onClose={closeAllDrawers}
+            />
+          );
+        }}
+      />
       <NowPlayingOverlay
         open={nowPlayingOpen}
         isDark={isDarkTheme}
@@ -1992,6 +2162,7 @@ function MainDesktopApp() {
         positionMs={positionMs}
         durationMs={durationMs}
         playMode={playMode}
+        volume={volume}
         lyrics={lyrics}
         activeLyricIndex={activeLyricIndex}
         isFavorite={isCurrentFav}
@@ -2015,14 +2186,27 @@ function MainDesktopApp() {
           setPlayMode(next);
           persistSessionNow(queueRef.current, indexRef.current, posRef.current, next);
         }}
+        onSetVolume={(v) => {
+          if (v > 0) prevVolRef.current = v;
+          setVolume(v);
+          audioRef.current?.setVolume(v);
+          updateStore((s) => ({ ...s, settings: { ...s.settings, volume: v } }));
+        }}
+        onToggleMute={() => {
+          const nextVol = volume === 0 ? Math.max(0.25, prevVolRef.current) : 0;
+          if (volume > 0) prevVolRef.current = volume;
+          setVolume(nextVol);
+          audioRef.current?.setVolume(nextVol);
+          updateStore((s) => ({ ...s, settings: { ...s.settings, volume: nextVol } }));
+        }}
         onToggleFavorite={() => {
           if (currentTrack) toggleFavoriteTrack(currentTrack);
         }}
         onOpenAddToPlaylist={() => {
-          if (currentTrack) setDrawer({ type: 'add-to-playlist', track: currentTrack });
+          if (currentTrack) openRootDrawer({ type: 'add-to-playlist', track: currentTrack });
         }}
         onToggleDesktopLyrics={() => window.mkApi.toggleDesktopLyrics(!desktopLyricsEnabled)}
-        onOpenQueue={() => setDrawer({ type: 'queue' })}
+        onOpenQueue={() => openRootDrawer({ type: 'queue' })}
       />
 
       {/* ==================== CLOUD LOGIN DATA CONFLICT CHOICE DIALOG ==================== */}

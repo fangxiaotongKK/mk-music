@@ -26,11 +26,50 @@ export function findActiveLyricIndex(lyrics: LyricLine[], positionMs: number): n
   return ans;
 }
 
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
+  else if (max === gn) h = (bn - rn) / d + 2;
+  else h = (rn - gn) / d + 4;
+  return [h * 60, s, l];
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hue = ((h % 360) + 360) % 360;
+  const sat = Math.max(0, Math.min(1, s));
+  const lig = Math.max(0, Math.min(1, l));
+  const c = (1 - Math.abs(2 * lig - 1)) * sat;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = lig - c / 2;
+  let r = 0, g = 0, b = 0;
+  if (hue < 60) [r, g, b] = [c, x, 0];
+  else if (hue < 120) [r, g, b] = [x, c, 0];
+  else if (hue < 180) [r, g, b] = [0, c, x];
+  else if (hue < 240) [r, g, b] = [0, x, c];
+  else if (hue < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  return (
+    '#' +
+    [r + m, g + m, b + m]
+      .map((v) => Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, '0'))
+      .join('')
+  );
+}
+
 /**
- * Extracts a harmonious pair of Morandi ambient colors from any album cover image via offscreen Canvas.
+ * Extracts a vivid, cover-harmonized pair of luminous colors from any album cover via hue-clustered Canvas sampling.
  */
 export function extractCoverColors(imageUrl: string | null): Promise<[string, string]> {
-  const fallback: [string, string] = ['#6E85A3', '#495870'];
+  const fallback: [string, string] = ['#76A6E8', '#5270A2'];
   if (!imageUrl) return Promise.resolve(fallback);
 
   return new Promise((resolve) => {
@@ -49,63 +88,71 @@ export function extractCoverColors(imageUrl: string | null): Promise<[string, st
         ctx.drawImage(img, 0, 0, 24, 24);
         const data = ctx.getImageData(0, 0, 24, 24).data;
 
-        let r1 = 0, g1 = 0, b1 = 0, n1 = 0;
-        let r2 = 0, g2 = 0, b2 = 0, n2 = 0;
+        // 12 hue buckets (30° each) so vibrant dominant colors win instead of averaging into muddy gray!
+        const buckets = Array.from({ length: 12 }, () => ({
+          sinSum: 0,
+          cosSum: 0,
+          sSum: 0,
+          lSum: 0,
+          weightSum: 0,
+          count: 0
+        }));
+
         for (let i = 0; i < data.length; i += 4) {
           const r = data[i], g = data[i + 1], b = data[i + 2];
-          const max = Math.max(r, g, b);
-          const min = Math.min(r, g, b);
-          const sat = max === 0 ? 0 : (max - min) / max;
-          const lum = (r * 0.299 + g * 0.587 + b * 0.114) / 255;
-          if (lum > 0.14 && lum < 0.88 && sat > 0.18) {
-            r1 += r; g1 += g; b1 += b; n1++;
-          } else {
-            r2 += r; g2 += g; b2 += b; n2++;
+          const [h, s, l] = rgbToHsl(r, g, b);
+          if (s >= 0.14 && l >= 0.06 && l <= 0.94) {
+            const idx = Math.floor(((h % 360) + 360) % 360 / 30) % 12;
+            const lumWeight = 0.55 + (1 - Math.abs(l - 0.52));
+            const satWeight = 0.35 + s * 1.45;
+            const w = lumWeight * satWeight;
+            const rad = (h * Math.PI) / 180;
+            const bk = buckets[idx];
+            bk.sinSum += Math.sin(rad) * w;
+            bk.cosSum += Math.cos(rad) * w;
+            bk.sSum += s * w;
+            bk.lSum += l * w;
+            bk.weightSum += w;
+            bk.count++;
           }
         }
-        // Lift overly dark or muddy charcoal covers into luminous refined Morandi tones
-        const toLuminousHex = (r: number, g: number, b: number, minLum: number) => {
-          let rr = Math.max(0, Math.min(255, r));
-          let gg = Math.max(0, Math.min(255, g));
-          let bb = Math.max(0, Math.min(255, b));
-          const max = Math.max(rr, gg, bb);
-          const min = Math.min(rr, gg, bb);
-          const sat = max === 0 ? 0 : (max - min) / max;
-          const lum = (rr * 0.299 + gg * 0.587 + bb * 0.114) / 255;
-          // If nearly neutral dark gray/black, blend gently toward refined cool slate-blue
-          if (sat < 0.14 && lum < 0.45) {
-            rr = rr * 0.4 + 114 * 0.6;
-            gg = gg * 0.4 + 136 * 0.6;
-            bb = bb * 0.4 + 168 * 0.6;
-          }
-          const curLum = (rr * 0.299 + gg * 0.587 + bb * 0.114) / 255;
-          if (curLum < minLum) {
-            const lift = (minLum - curLum) / Math.max(0.15, 1 - curLum);
-            rr = rr + (232 - rr) * lift;
-            gg = gg + (236 - gg) * lift;
-            bb = bb + (244 - bb) * lift;
-          }
-          return (
-            '#' +
-            [rr, gg, bb]
-              .map((v) => Math.max(60, Math.min(230, Math.round(v))).toString(16).padStart(2, '0'))
-              .join('')
-          );
-        };
 
-        const p =
-          n1 > 4
-            ? toLuminousHex(r1 / n1, g1 / n1, b1 / n1, 0.46)
-            : n2 > 0
-              ? toLuminousHex(r2 / n2, g2 / n2, b2 / n2, 0.52)
-              : fallback[0];
-        const s =
-          n2 > 4
-            ? toLuminousHex((r2 / n2) * 0.78, (g2 / n2) * 0.78, (b2 / n2) * 0.84, 0.36)
-            : n1 > 0
-              ? toLuminousHex((r1 / n1) * 0.72, (g1 / n1) * 0.72, (b1 / n1) * 0.80, 0.36)
-              : fallback[1];
-        resolve([p, s]);
+        const ranked = buckets
+          .map((bk, idx) => ({
+            idx,
+            bk,
+            score: bk.count > 0 ? bk.weightSum * Math.pow(bk.count, 0.35) : 0
+          }))
+          .filter((x) => x.bk.count >= 3)
+          .sort((a, b) => b.score - a.score);
+
+        if (ranked.length === 0) {
+          resolve(fallback);
+          return;
+        }
+
+        const top = ranked[0].bk;
+        const h1 = ((Math.atan2(top.sinSum, top.cosSum) * 180) / Math.PI + 360) % 360;
+        const s1 = Math.max(0.28, Math.min(0.62, (top.sSum / top.weightSum) * 0.95));
+        const l1 = Math.max(0.54, Math.min(0.68, top.lSum / top.weightSum + 0.10));
+        const p = hslToHex(h1, s1, l1);
+
+        const secondEntry = ranked.find((x) => {
+          const diff = Math.abs(x.idx - ranked[0].idx);
+          return Math.min(diff, 12 - diff) >= 2;
+        });
+        let sColor: string;
+        if (secondEntry) {
+          const sb = secondEntry.bk;
+          const h2 = ((Math.atan2(sb.sinSum, sb.cosSum) * 180) / Math.PI + 360) % 360;
+          const s2 = Math.max(0.24, Math.min(0.54, (sb.sSum / sb.weightSum) * 0.88));
+          const l2 = Math.max(0.42, Math.min(0.56, sb.lSum / sb.weightSum + 0.04));
+          sColor = hslToHex(h2, s2, l2);
+        } else {
+          sColor = hslToHex(h1 + 20, Math.max(0.24, s1 * 0.78), Math.max(0.38, l1 - 0.14));
+        }
+
+        resolve([p, sColor]);
       } catch {
         resolve(fallback);
       }

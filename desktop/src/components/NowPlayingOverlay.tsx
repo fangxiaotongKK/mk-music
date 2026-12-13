@@ -16,6 +16,9 @@ import {
   SkipBack,
   SkipForward,
   Square,
+  Volume1,
+  Volume2,
+  VolumeX,
   X
 } from 'lucide-react';
 import type { LyricLine, PlayMode, Track } from '../../shared/types';
@@ -31,6 +34,7 @@ export function NowPlayingOverlay({
   positionMs,
   durationMs,
   playMode,
+  volume,
   lyrics,
   activeLyricIndex,
   isFavorite,
@@ -49,6 +53,8 @@ export function NowPlayingOverlay({
   onNext,
   onSeekTo,
   onCyclePlayMode,
+  onSetVolume,
+  onToggleMute,
   onToggleFavorite,
   onOpenAddToPlaylist,
   onToggleDesktopLyrics,
@@ -62,6 +68,7 @@ export function NowPlayingOverlay({
   positionMs: number;
   durationMs: number;
   playMode: PlayMode;
+  volume: number;
   lyrics: LyricLine[];
   activeLyricIndex: number;
   isFavorite: boolean;
@@ -80,15 +87,20 @@ export function NowPlayingOverlay({
   onNext: () => void;
   onSeekTo: (ms: number) => void;
   onCyclePlayMode: () => void;
+  onSetVolume: (v: number) => void;
+  onToggleMute: () => void;
   onToggleFavorite: () => void;
   onOpenAddToPlaylist: () => void;
   onToggleDesktopLyrics: () => void;
   onOpenQueue: () => void;
 }) {
   const lyricListRef = useRef<HTMLDivElement>(null);
+  const volRailRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(open && Boolean(track));
   const [visible, setVisible] = useState(false);
   const [cachedTrack, setCachedTrack] = useState<Track | null>(track);
+  const [volHover, setVolHover] = useState(false);
+  const [volDragging, setVolDragging] = useState(false);
 
   useEffect(() => {
     if (track) setCachedTrack(track);
@@ -374,12 +386,13 @@ export function NowPlayingOverlay({
             </div>
           </div>
 
-          {/* Living Canvas Luminous Gradient Seek Bar */}
+          {/* Living Canvas Luminous Gradient Seek Bar (sleek 6.5px height — 1/4 slimmer!) */}
           <div>
             <LuminousProgressBar
               progress={progress}
               accentHex={primaryAura}
-              height={9}
+              height={6.5}
+              isDark={isDark}
               isLive={activeTrack.isLiveStream}
               isPlaying={isPlaying}
               onSeekRatio={(r) => {
@@ -401,28 +414,180 @@ export function NowPlayingOverlay({
             </div>
           </div>
 
-          {/* Clean Icon-Only Transport Row */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <button
-              className="icon-btn btn-mode"
-              title={
-                playMode === 'LOOP_ALL' ? '列表循环' : playMode === 'LOOP_ONE' ? '单曲循环' : '随机播放'
-              }
-              onClick={onCyclePlayMode}
-              style={{ width: 38, height: 38, color: fgMuted }}
-            >
-              <span key={playMode} className="icon-pop" style={{ display: 'inline-flex' }}>
-                {playMode === 'LOOP_ONE' ? (
-                  <Repeat1 size={18} />
-                ) : playMode === 'SHUFFLE' ? (
-                  <Shuffle size={18} />
-                ) : (
-                  <Repeat size={18} />
-                )}
-              </span>
-            </button>
+          {/* Symmetrical 2 · 3 · 2 Transport Row: [Volume, Mode] · [Prev, Play/Pause, Next] · [Lyrics, Queue] */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, justifySelf: 'start' }}>
+              {/* Minimalist Volume Icon + Floating Vertical Frosted Volume Capsule */}
+              <div
+                style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}
+                onMouseEnter={() => setVolHover(true)}
+                onMouseLeave={() => {
+                  if (!volDragging) setVolHover(false);
+                }}
+                onWheel={(e) => {
+                  e.preventDefault();
+                  const step = e.deltaY < 0 ? 0.05 : -0.05;
+                  onSetVolume(Math.max(0, Math.min(1, Math.round((volume + step) * 100) / 100)));
+                }}
+              >
+                {/* Hover popover with invisible 10px bottom bridge so cursor glides seamlessly up into the slider */}
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: '50%',
+                    bottom: '100%',
+                    paddingBottom: 10,
+                    transform:
+                      volHover || volDragging
+                        ? 'translate3d(-50%, 0, 0) scale(1)'
+                        : 'translate3d(-50%, 10px, 0) scale(0.9)',
+                    opacity: volHover || volDragging ? 1 : 0,
+                    pointerEvents: volHover || volDragging ? 'auto' : 'none',
+                    transformOrigin: 'bottom center',
+                    transition:
+                      'transform 260ms cubic-bezier(0.34, 1.4, 0.64, 1), opacity 160ms ease',
+                    zIndex: 20
+                  }}
+                >
+                  <div
+                    className="frosted-sheet"
+                    style={{
+                      width: 38,
+                      borderRadius: 999,
+                      padding: '10px 0 12px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 8,
+                      border: '1px solid var(--popover-border)'
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        fontVariantNumeric: 'tabular-nums',
+                        color: fgMuted,
+                        lineHeight: 1
+                      }}
+                    >
+                      {Math.round(volume * 100)}
+                    </span>
+                    <div
+                      ref={volRailRef}
+                      onPointerDown={(e) => {
+                        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                        setVolDragging(true);
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const ratio = Math.max(0, Math.min(1, (rect.bottom - e.clientY) / rect.height));
+                        onSetVolume(Math.round(ratio * 100) / 100);
+                      }}
+                      onPointerMove={(e) => {
+                        if (!volDragging || !volRailRef.current) return;
+                        const rect = volRailRef.current.getBoundingClientRect();
+                        const ratio = Math.max(0, Math.min(1, (rect.bottom - e.clientY) / rect.height));
+                        onSetVolume(Math.round(ratio * 100) / 100);
+                      }}
+                      onPointerUp={(e) => {
+                        if (!volDragging) return;
+                        setVolDragging(false);
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const ratio = Math.max(0, Math.min(1, (rect.bottom - e.clientY) / rect.height));
+                        onSetVolume(Math.round(ratio * 100) / 100);
+                      }}
+                      style={{
+                        position: 'relative',
+                        width: 24,
+                        height: 88,
+                        display: 'flex',
+                        justifyContent: 'center',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <div
+                        style={{
+                          position: 'relative',
+                          width: volDragging ? 6.5 : 4.5,
+                          height: '100%',
+                          borderRadius: 999,
+                          background: 'var(--accent-track)',
+                          overflow: 'hidden',
+                          transition: 'width 180ms cubic-bezier(0.34, 1.4, 0.64, 1)'
+                        }}
+                      >
+                        <div
+                          style={{
+                            position: 'absolute',
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            height: `${Math.round(volume * 100)}%`,
+                            borderRadius: 999,
+                            background: `linear-gradient(to top, ${primaryAura}AA 0%, ${primaryAura} 100%)`
+                          }}
+                        />
+                      </div>
+                      <div
+                        style={{
+                          position: 'absolute',
+                          bottom: `calc(${Math.round(volume * 100)}% - ${volDragging ? 6 : 5}px)`,
+                          width: volDragging ? 12 : 10,
+                          height: volDragging ? 12 : 10,
+                          borderRadius: '50%',
+                          background: volDragging ? '#FFFFFF' : fgPrimary,
+                          boxShadow: volDragging
+                            ? `0 0 0 3px ${primaryAura}55, 0 2px 6px rgba(0,0,0,0.28)`
+                            : '0 1px 4px rgba(0,0,0,0.24)',
+                          pointerEvents: 'none',
+                          transition: 'width 160ms ease, height 160ms ease, box-shadow 160ms ease'
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
+                <button
+                  className="icon-btn btn-vol"
+                  title={volume === 0 ? '取消静音（滚轮调音量）' : `音量 ${Math.round(volume * 100)}%（点击静音 / 滚轮微调）`}
+                  onClick={onToggleMute}
+                  style={{ width: 38, height: 38, color: fgMuted }}
+                >
+                  <span
+                    key={volume === 0 ? 'mute' : volume < 0.5 ? 'low' : 'high'}
+                    className="icon-pop"
+                    style={{ display: 'inline-flex' }}
+                  >
+                    {volume === 0 ? (
+                      <VolumeX size={18.5} />
+                    ) : volume < 0.5 ? (
+                      <Volume1 size={18.5} />
+                    ) : (
+                      <Volume2 size={18.5} />
+                    )}
+                  </span>
+                </button>
+              </div>
+
+              <button
+                className="icon-btn btn-mode"
+                title={
+                  playMode === 'LOOP_ALL' ? '列表循环' : playMode === 'LOOP_ONE' ? '单曲循环' : '随机播放'
+                }
+                onClick={onCyclePlayMode}
+                style={{ width: 38, height: 38, color: fgMuted }}
+              >
+                <span key={playMode} className="icon-pop" style={{ display: 'inline-flex' }}>
+                  {playMode === 'LOOP_ONE' ? (
+                    <Repeat1 size={18} />
+                  ) : playMode === 'SHUFFLE' ? (
+                    <Shuffle size={18} />
+                  ) : (
+                    <Repeat size={18} />
+                  )}
+                </span>
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 18, justifySelf: 'center' }}>
               <button
                 className="icon-btn btn-prev"
                 title="上一首"
@@ -465,7 +630,7 @@ export function NowPlayingOverlay({
               </button>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, justifySelf: 'end' }}>
               <button
                 className="icon-btn btn-lyrics"
                 title={desktopLyricsEnabled ? '关闭桌面悬浮歌词' : '开启桌面悬浮歌词'}

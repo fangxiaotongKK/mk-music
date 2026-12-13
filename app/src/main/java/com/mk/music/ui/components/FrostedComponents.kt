@@ -748,8 +748,8 @@ fun deterministicArtPalette(seed: String): Pair<Color, Color> {
 }
 
 /**
- * Computes a cover-adaptive luminous 3-stop horizontal gradient (rich cover hue -> bright mid ->
- * luminous leading tip) calibrated for both Dark and Light modes, without harsh outside rays.
+ * Computes a 3-tone cover-adaptive luminous palette `[deepTail, softBody, vividFront]` calibrated for
+ * both Dark and Light modes: calm deeper tail -> gentle eye-comfortable body -> high-saturation vivid front.
  */
 fun computeAdaptiveProgressColors(
     coverPrimary: Color,
@@ -759,66 +759,74 @@ fun computeAdaptiveProgressColors(
 ): List<Color> {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(coverPrimary.toArgb(), hsl)
-    val hue = hsl[0]
     val rawSat = hsl[1]
     val rawLit = hsl[2]
+    val isMono = rawSat < 0.10f
+    val hue = if (isMono) 212f else hsl[0]
 
-    // Ensure monochrome / dark covers still carry a subtle, tasteful cool-pearl sheen
-    val baseSat = if (rawSat < 0.08f) 0.14f else rawSat
-
-    return if (isDark) {
-        val tail = Color(
+    val softBody = if (isMono) {
+        Color(ColorUtils.HSLToColor(floatArrayOf(hue, if (isDark) 0.24f else 0.32f, if (isDark) 0.72f else 0.50f)))
+    } else if (isDark) {
+        Color(
             ColorUtils.HSLToColor(
-                floatArrayOf(hue, baseSat.coerceIn(0.24f, 0.80f), rawLit.coerceIn(0.42f, 0.58f))
+                floatArrayOf(
+                    hue,
+                    (rawSat * 0.82f).coerceIn(0.28f, 0.48f),
+                    (rawLit + 0.12f).coerceIn(0.62f, 0.74f)
+                )
             )
         )
-        val mid = Color(
-            ColorUtils.HSLToColor(
-                floatArrayOf(hue, (baseSat * 1.08f).coerceIn(0.28f, 0.90f), (rawLit + 0.15f).coerceIn(0.58f, 0.74f))
-            )
-        )
-        val tip = Color(
-            ColorUtils.HSLToColor(
-                floatArrayOf(hue, (baseSat * 0.35f).coerceIn(0.06f, 0.42f), 0.92f)
-            )
-        )
-        if (isSlimBar) {
-            listOf(tail.copy(alpha = 0.90f), mid.copy(alpha = 0.96f), tip)
-        } else {
-            val boost = if (isDragging) 0.14f else 0f
-            listOf(
-                tail.copy(alpha = (0.58f + boost).coerceAtMost(0.92f)),
-                mid.copy(alpha = (0.76f + boost).coerceAtMost(0.96f)),
-                tip.copy(alpha = (0.94f + boost).coerceAtMost(1f))
-            )
-        }
     } else {
-        val tail = Color(
+        Color(
             ColorUtils.HSLToColor(
-                floatArrayOf(hue, baseSat.coerceIn(0.30f, 0.78f), rawLit.coerceIn(0.40f, 0.54f))
+                floatArrayOf(
+                    hue,
+                    (rawSat * 0.86f).coerceIn(0.32f, 0.52f),
+                    rawLit.coerceIn(0.48f, 0.58f)
+                )
             )
         )
-        val mid = Color(
-            ColorUtils.HSLToColor(
-                floatArrayOf(hue, (baseSat * 1.06f).coerceIn(0.34f, 0.84f), (rawLit + 0.12f).coerceIn(0.54f, 0.68f))
-            )
-        )
-        val tip = Color(
-            ColorUtils.HSLToColor(
-                floatArrayOf(hue, (baseSat * 0.50f).coerceIn(0.14f, 0.52f), 0.86f)
-            )
-        )
-        if (isSlimBar) {
-            listOf(tail.copy(alpha = 0.88f), mid.copy(alpha = 0.95f), tip)
-        } else {
-            val boost = if (isDragging) 0.12f else 0f
-            listOf(
-                tail.copy(alpha = (0.36f + boost).coerceAtMost(0.65f)),
-                mid.copy(alpha = (0.52f + boost).coerceAtMost(0.76f)),
-                tip.copy(alpha = (0.82f + boost).coerceAtMost(0.94f))
-            )
-        }
     }
+
+    val vividFront = if (isMono) {
+        Color(ColorUtils.HSLToColor(floatArrayOf(hue, if (isDark) 0.78f else 0.84f, if (isDark) 0.66f else 0.50f)))
+    } else if (isDark) {
+        Color(
+            ColorUtils.HSLToColor(
+                floatArrayOf(
+                    hue,
+                    (rawSat * 1.45f).coerceIn(0.78f, 0.94f),
+                    (rawLit + 0.10f).coerceIn(0.60f, 0.72f)
+                )
+            )
+        )
+    } else {
+        Color(
+            ColorUtils.HSLToColor(
+                floatArrayOf(
+                    hue,
+                    (rawSat * 1.48f).coerceIn(0.80f, 0.95f),
+                    rawLit.coerceIn(0.46f, 0.56f)
+                )
+            )
+        )
+    }
+
+    val deepScale = if (isDark) 0.72f else 0.88f
+    val deepTail = Color(
+        red = (softBody.red * deepScale).coerceIn(0f, 1f),
+        green = (softBody.green * deepScale).coerceIn(0f, 1f),
+        blue = (softBody.blue * (deepScale + 0.02f).coerceAtMost(1f)).coerceIn(0f, 1f),
+        alpha = 1f
+    )
+
+    val dragBoost = if (isDragging && !isSlimBar) 0.08f else 0f
+    val tailAlpha = ((if (isDark) 0.08f else 0.14f) + dragBoost).coerceAtMost(0.30f)
+    return listOf(
+        deepTail.copy(alpha = tailAlpha),
+        softBody,
+        vividFront
+    )
 }
 
 fun formatDuration(ms: Long): String {

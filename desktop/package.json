@@ -1,6 +1,6 @@
 {
   "name": "mk-music-desktop",
-  "version": "1.0.19",
+  "version": "1.1.0",
   "description": "MK音乐桌面版 · 极简无边框磨砂音乐与国内电台播放器",
   "main": "dist-electron/main.cjs",
   "author": "MK",
@@ -30,6 +30,7 @@
     "electron": "^33.3.1",
     "electron-builder": "^25.1.8",
     "esbuild": "^0.24.2",
+    "rcedit": "^5.0.1",
     "typescript": "^5.7.2",
     "vite": "^6.0.6"
   },
@@ -37,8 +38,12 @@
     "appId": "com.mk.music.desktop",
     "productName": "MK音乐",
     "directories": {
-      "output": "release/v1.0.19"
+      "output": "release/v1.1.0"
     },
+    "afterPack": "scripts/afterPack.cjs",
+    "asarUnpack": [
+      "assets/**"
+    ],
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
@@ -49,7 +54,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "assets/icon.ico",
