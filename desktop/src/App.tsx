@@ -997,7 +997,7 @@ function MainDesktopApp() {
 
           {/* Detached Prominent Frosted Search Circle right next to `曲库` */}
           <button
-            className="icon-btn frosted"
+            className="icon-btn btn-search frosted"
             title={activeTab === 1 ? '搜电台与播客 (Ctrl+K)' : '搜索音乐 (Ctrl+K)'}
             onClick={() =>
               setDrawer(activeTab === 1 ? { type: 'radio-search', initialTab: 'search' } : { type: 'music-search' })
@@ -1027,21 +1027,27 @@ function MainDesktopApp() {
           }}
         >
           <button
-            className="icon-btn"
+            className="icon-btn btn-pin"
             title={isAlwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
             onClick={() => void window.mkApi.toggleAlwaysOnTop()}
             style={{
               width: 34,
               height: 34,
-              background: isAlwaysOnTop ? 'var(--chip-active-bg)' : undefined,
-              color: isAlwaysOnTop ? 'var(--chip-active-fg)' : 'var(--text-muted)'
+              color: isAlwaysOnTop ? 'var(--text-primary)' : 'var(--text-muted)'
             }}
           >
-            <Pin size={15.5} style={{ transform: isAlwaysOnTop ? 'rotate(0deg)' : 'rotate(36deg)', transition: 'transform 260ms cubic-bezier(0.34, 1.45, 0.64, 1)' }} />
+            <Pin
+              size={16}
+              fill={isAlwaysOnTop ? 'currentColor' : 'none'}
+              style={{
+                transform: isAlwaysOnTop ? 'rotate(0deg) scale(1.06)' : 'rotate(36deg) scale(1)',
+                transition: 'transform 280ms cubic-bezier(0.34, 1.48, 0.64, 1), fill 180ms ease'
+              }}
+            />
           </button>
 
           <button
-            className="icon-btn"
+            className="icon-btn btn-spin"
             title="设置、音源与备份"
             onClick={() => setDrawer({ type: 'settings', initialSection: 'general' })}
             style={{ width: 34, height: 34 }}
@@ -1348,7 +1354,7 @@ function MainDesktopApp() {
             {currentTrack && currentTrack.sourceType !== 'RADIO_LIVE' && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
                 <button
-                  className="icon-btn"
+                  className={`icon-btn btn-heart ${isCurrentFav ? 'is-fav' : ''}`}
                   title={isCurrentFav ? '取消收藏' : '红心收藏'}
                   onClick={() => toggleFavoriteTrack(currentTrack)}
                   style={{ width: 34, height: 34, color: isCurrentFav ? 'var(--heart)' : 'var(--text-muted)' }}
@@ -1356,7 +1362,7 @@ function MainDesktopApp() {
                   <Heart size={17} fill={isCurrentFav ? 'var(--heart)' : 'none'} />
                 </button>
                 <button
-                  className="icon-btn"
+                  className="icon-btn btn-lift"
                   title="添加到歌单"
                   onClick={() => setDrawer({ type: 'add-to-playlist', track: currentTrack })}
                   style={{ width: 34, height: 34, color: 'var(--text-muted)' }}
@@ -1370,7 +1376,7 @@ function MainDesktopApp() {
           {/* Center: Commanding Symmetrical 5-Control Transport Cluster (Mode · Prev · Play 46px · Next · 词) */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
             <button
-              className="icon-btn"
+              className="icon-btn btn-mode"
               title={
                 playMode === 'LOOP_ALL' ? '列表循环' : playMode === 'LOOP_ONE' ? '单曲循环' : '随机播放'
               }
@@ -1382,21 +1388,23 @@ function MainDesktopApp() {
               }}
               style={{ width: 36, height: 36, color: 'var(--text-muted)' }}
             >
-              {playMode === 'LOOP_ONE' ? (
-                <Repeat1 size={18} />
-              ) : playMode === 'SHUFFLE' ? (
-                <Shuffle size={18} />
-              ) : (
-                <Repeat size={18} />
-              )}
+              <span key={playMode} className="icon-pop" style={{ display: 'inline-flex' }}>
+                {playMode === 'LOOP_ONE' ? (
+                  <Repeat1 size={18} />
+                ) : playMode === 'SHUFFLE' ? (
+                  <Shuffle size={18} />
+                ) : (
+                  <Repeat size={18} />
+                )}
+              </span>
             </button>
 
-            <button className="icon-btn" title="上一首" onClick={skipPrev} style={{ width: 38, height: 38 }}>
+            <button className="icon-btn btn-prev" title="上一首" onClick={skipPrev} style={{ width: 38, height: 38 }}>
               <SkipBack size={19} fill="currentColor" />
             </button>
 
             <button
-              className="icon-btn"
+              className="icon-btn btn-play-main"
               title={isPlaying ? '暂停 (Space)' : '播放 (Space)'}
               onClick={togglePlayPause}
               style={{
@@ -1410,18 +1418,22 @@ function MainDesktopApp() {
               {isBuffering ? (
                 <Loader2 size={20} className="spin" />
               ) : isPlaying ? (
-                <Pause size={19} fill="currentColor" />
+                <span key="pause" className="icon-pop" style={{ display: 'inline-flex' }}>
+                  <Pause size={19} fill="currentColor" />
+                </span>
               ) : (
-                <Play size={19} fill="currentColor" style={{ marginLeft: 2 }} />
+                <span key="play" className="icon-pop" style={{ display: 'inline-flex' }}>
+                  <Play size={19} fill="currentColor" style={{ marginLeft: 2 }} />
+                </span>
               )}
             </button>
 
-            <button className="icon-btn" title="下一首" onClick={() => skipNext(false)} style={{ width: 38, height: 38 }}>
+            <button className="icon-btn btn-next" title="下一首" onClick={() => skipNext(false)} style={{ width: 38, height: 38 }}>
               <SkipForward size={19} fill="currentColor" />
             </button>
 
             <button
-              className="icon-btn"
+              className="icon-btn btn-lyrics"
               title={desktopLyricsEnabled ? '关闭桌面悬浮歌词' : '开启桌面悬浮歌词'}
               onClick={() => window.mkApi.toggleDesktopLyrics(!desktopLyricsEnabled)}
               style={{
@@ -1430,7 +1442,9 @@ function MainDesktopApp() {
                 color: desktopLyricsEnabled ? 'var(--text-primary)' : 'var(--text-muted)'
               }}
             >
-              <LyricBadgeIcon active={desktopLyricsEnabled} size={23} />
+              <span key={String(desktopLyricsEnabled)} className="icon-pop" style={{ display: 'inline-flex' }}>
+                <LyricBadgeIcon active={desktopLyricsEnabled} size={23} />
+              </span>
             </button>
           </div>
 
@@ -1452,7 +1466,7 @@ function MainDesktopApp() {
             {/* Direct Inline Volume Control (zero popup needed, balances the right dock!) */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
               <button
-                className="icon-btn"
+                className="icon-btn btn-vol"
                 title={volume === 0 ? '取消静音' : '静音'}
                 onClick={() => {
                   const nextVol = volume === 0 ? Math.max(0.25, prevVolRef.current) : 0;
@@ -1463,7 +1477,9 @@ function MainDesktopApp() {
                 }}
                 style={{ width: 32, height: 32, color: 'var(--text-muted)' }}
               >
-                {volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                <span key={volume === 0 ? 'muted' : 'on'} className="icon-pop" style={{ display: 'inline-flex' }}>
+                  {volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                </span>
               </button>
               <input
                 type="range"
@@ -1485,7 +1501,7 @@ function MainDesktopApp() {
             </div>
 
             <button
-              className="icon-btn"
+              className="icon-btn btn-lift"
               title="播放队列"
               onClick={() => setDrawer((d) => (d?.type === 'queue' ? null : { type: 'queue' }))}
               style={{ width: 36, height: 36, color: 'var(--text-muted)' }}

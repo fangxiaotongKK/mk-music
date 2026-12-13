@@ -206,7 +206,7 @@ export function NowPlayingOverlay({
         }}
       >
         <button
-          className="icon-btn no-drag"
+          className="icon-btn btn-collapse no-drag"
           title="收起播放页 (Esc)"
           onClick={onClose}
           style={{
@@ -222,17 +222,23 @@ export function NowPlayingOverlay({
         {/* Top-Right Window Controls: Always-on-Top Pin / Minimize / Maximize / Close */}
         <div className="no-drag" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           <button
-            className="icon-btn"
+            className="icon-btn btn-pin"
             title={isAlwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
             onClick={onToggleAlwaysOnTop}
             style={{
               width: 32,
               height: 32,
-              background: isAlwaysOnTop ? pillBg : 'transparent',
               color: isAlwaysOnTop ? fgPrimary : fgMuted
             }}
           >
-            <Pin size={14} style={{ transform: isAlwaysOnTop ? 'rotate(0deg)' : 'rotate(45deg)', transition: 'transform 220ms cubic-bezier(0.34, 1.4, 0.64, 1)' }} />
+            <Pin
+              size={15.5}
+              fill={isAlwaysOnTop ? 'currentColor' : 'none'}
+              style={{
+                transform: isAlwaysOnTop ? 'rotate(0deg) scale(1.06)' : 'rotate(36deg) scale(1)',
+                transition: 'transform 280ms cubic-bezier(0.34, 1.48, 0.64, 1), fill 180ms ease'
+              }}
+            />
           </button>
           <button
             className="icon-btn"
@@ -349,7 +355,7 @@ export function NowPlayingOverlay({
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               {activeTrack.sourceType !== 'RADIO_LIVE' && (
                 <button
-                  className="icon-btn"
+                  className="icon-btn btn-lift"
                   title="添加到歌单"
                   onClick={onOpenAddToPlaylist}
                   style={{ width: 36, height: 36, color: fgMuted }}
@@ -358,7 +364,7 @@ export function NowPlayingOverlay({
                 </button>
               )}
               <button
-                className="icon-btn"
+                className={`icon-btn btn-heart ${isFavorite ? 'is-fav' : ''}`}
                 title={isFavorite ? '取消收藏' : '红心收藏'}
                 onClick={onToggleFavorite}
                 style={{ width: 36, height: 36, color: isFavorite ? '#EB576C' : fgMuted }}
@@ -398,25 +404,27 @@ export function NowPlayingOverlay({
           {/* Clean Icon-Only Transport Row */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <button
-              className="icon-btn"
+              className="icon-btn btn-mode"
               title={
                 playMode === 'LOOP_ALL' ? '列表循环' : playMode === 'LOOP_ONE' ? '单曲循环' : '随机播放'
               }
               onClick={onCyclePlayMode}
               style={{ width: 38, height: 38, color: fgMuted }}
             >
-              {playMode === 'LOOP_ONE' ? (
-                <Repeat1 size={18} />
-              ) : playMode === 'SHUFFLE' ? (
-                <Shuffle size={18} />
-              ) : (
-                <Repeat size={18} />
-              )}
+              <span key={playMode} className="icon-pop" style={{ display: 'inline-flex' }}>
+                {playMode === 'LOOP_ONE' ? (
+                  <Repeat1 size={18} />
+                ) : playMode === 'SHUFFLE' ? (
+                  <Shuffle size={18} />
+                ) : (
+                  <Repeat size={18} />
+                )}
+              </span>
             </button>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
               <button
-                className="icon-btn"
+                className="icon-btn btn-prev"
                 title="上一首"
                 onClick={onPrev}
                 style={{ width: 42, height: 42, color: fgPrimary }}
@@ -424,7 +432,7 @@ export function NowPlayingOverlay({
                 <SkipBack size={22} fill="currentColor" />
               </button>
               <button
-                className="icon-btn"
+                className="icon-btn btn-play-main"
                 title={isPlaying ? '暂停' : '播放'}
                 onClick={onTogglePlay}
                 style={{
@@ -438,13 +446,17 @@ export function NowPlayingOverlay({
                 {isBuffering ? (
                   <Loader2 size={24} className="spin" />
                 ) : isPlaying ? (
-                  <Pause size={24} fill="currentColor" />
+                  <span key="pause" className="icon-pop" style={{ display: 'inline-flex' }}>
+                    <Pause size={24} fill="currentColor" />
+                  </span>
                 ) : (
-                  <Play size={24} fill="currentColor" style={{ marginLeft: 2 }} />
+                  <span key="play" className="icon-pop" style={{ display: 'inline-flex' }}>
+                    <Play size={24} fill="currentColor" style={{ marginLeft: 2 }} />
+                  </span>
                 )}
               </button>
               <button
-                className="icon-btn"
+                className="icon-btn btn-next"
                 title="下一首"
                 onClick={onNext}
                 style={{ width: 42, height: 42, color: fgPrimary }}
@@ -455,7 +467,7 @@ export function NowPlayingOverlay({
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <button
-                className="icon-btn"
+                className="icon-btn btn-lyrics"
                 title={desktopLyricsEnabled ? '关闭桌面悬浮歌词' : '开启桌面悬浮歌词'}
                 onClick={onToggleDesktopLyrics}
                 style={{
@@ -464,10 +476,12 @@ export function NowPlayingOverlay({
                   color: desktopLyricsEnabled ? fgPrimary : fgMuted
                 }}
               >
-                <LyricBadgeIcon active={desktopLyricsEnabled} size={22} />
+                <span key={String(desktopLyricsEnabled)} className="icon-pop" style={{ display: 'inline-flex' }}>
+                  <LyricBadgeIcon active={desktopLyricsEnabled} size={22} />
+                </span>
               </button>
               <button
-                className="icon-btn"
+                className="icon-btn btn-lift"
                 title="播放队列"
                 onClick={onOpenQueue}
                 style={{ width: 38, height: 38, color: fgMuted }}

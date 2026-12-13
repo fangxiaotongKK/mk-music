@@ -3,9 +3,9 @@ import { Podcast, Radio, Disc3 } from 'lucide-react';
 import mkLogoPng from '../assets/mk-logo.png';
 
 /**
- * Upgraded Flagship MK音乐 Emblem (Nano Banana refined vinyl sound-ring + musical note squircle).
+ * Unified MK音乐 Circular Sonic Vinyl Emblem (matching Android & Windows icons).
  */
-export function MkLogoMark({ size = 28 }: { size?: number }) {
+export function MkLogoMark({ size = 34 }: { size?: number }) {
   return (
     <img
       src={mkLogoPng}
@@ -14,36 +14,39 @@ export function MkLogoMark({ size = 28 }: { size?: number }) {
       style={{
         width: size,
         height: size,
+        borderRadius: '50%',
         display: 'block',
-        objectFit: 'contain',
+        objectFit: 'cover',
         flexShrink: 0,
-        filter: 'drop-shadow(0 2px 6px rgba(226, 30, 68, 0.22))'
+        boxShadow: '0 3px 10px rgba(6, 12, 18, 0.22)'
       }}
     />
   );
 }
 
 /**
- * Top-left Brand Lockup: Flagship Emblem + Cohesive Unified `MK音乐` Wordmark
- * (harmonized stroke weight & baseline between `MK` and `音乐`, zero split feel!)
+ * Top-left Brand Lockup: Circular Sonic Vinyl Emblem + Larger, Delicate Refined `MK音乐` Wordmark
+ * (airy light-regular stroke weight — zero heavy bold blockiness!)
  */
 export function MkBrandLockup() {
   return (
-    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-      <MkLogoMark size={28} />
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 11 }}>
+      <MkLogoMark size={34} />
       <span
         style={{
-          fontSize: 16.5,
-          fontWeight: 600,
-          letterSpacing: '0.05em',
+          fontFamily: '"Segoe UI Variable Display", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+          fontSize: 19.5,
+          fontWeight: 350,
+          letterSpacing: '0.07em',
           color: 'var(--text-primary)',
           lineHeight: 1,
           display: 'inline-flex',
-          alignItems: 'center'
+          alignItems: 'baseline',
+          WebkitFontSmoothing: 'antialiased'
         }}
       >
-        <span style={{ letterSpacing: '0.02em', marginRight: 2 }}>MK</span>
-        <span>音乐</span>
+        <span style={{ fontWeight: 400, letterSpacing: '0.05em', marginRight: 3 }}>MK</span>
+        <span style={{ fontWeight: 300 }}>音乐</span>
       </span>
     </div>
   );

@@ -1025,6 +1025,45 @@ export function SettingsDrawer({
     | { phase: 'error'; message: string }
   >({ phase: 'idle' });
 
+  const renderToggleSwitch = (checked: boolean, onToggle: (e: React.MouseEvent) => void, ariaLabel: string) => (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      onClick={onToggle}
+      style={{
+        position: 'relative',
+        width: 42,
+        height: 24,
+        borderRadius: 999,
+        border: 'none',
+        padding: 0,
+        cursor: 'pointer',
+        background: checked ? 'var(--chip-active-bg)' : 'var(--seg-track)',
+        transition: 'background 260ms ease',
+        flexShrink: 0
+      }}
+    >
+      <span
+        style={{
+          position: 'absolute',
+          top: 3,
+          left: 3,
+          width: 18,
+          height: 18,
+          borderRadius: 999,
+          background: checked ? 'var(--chip-active-fg)' : '#FFFFFF',
+          boxShadow: '0 2px 6px rgba(10, 14, 22, 0.22)',
+          transform: `translate3d(${checked ? 18 : 0}px, 0, 0)`,
+          transition: 'transform 380ms cubic-bezier(0.34, 1.48, 0.64, 1)'
+        }}
+      />
+    </button>
+  );
+
+  const themeIdx = themeMode === 'SYSTEM' ? 0 : themeMode === 'LIGHT' ? 1 : 2;
+
   useEffect(() => {
     return window.mkApi.onUpdateProgress((p) => {
       setUpdateState((prev) =>
@@ -1073,25 +1112,74 @@ export function SettingsDrawer({
     <DrawerShell
       title="设置"
       headerRight={
-        <div style={{ display: 'flex', background: 'var(--seg-track)', borderRadius: 999, padding: 3, gap: 2 }}>
+        <div
+          style={{
+            position: 'relative',
+            display: 'inline-flex',
+            background: 'var(--seg-track)',
+            borderRadius: 999,
+            padding: 3
+          }}
+        >
+          {/* Q-bounce sliding dark capsule indicator */}
+          <div
+            style={{
+              position: 'absolute',
+              top: 3,
+              left: 3,
+              width: sec === 'general' ? 56 : 86,
+              height: 'calc(100% - 6px)',
+              borderRadius: 999,
+              background: 'var(--chip-active-bg)',
+              boxShadow: '0 2px 8px rgba(14, 18, 28, 0.14)',
+              transform: `translate3d(${sec === 'general' ? 0 : 56}px, 0, 0)`,
+              transition:
+                'transform 400ms cubic-bezier(0.34, 1.42, 0.64, 1), width 360ms cubic-bezier(0.34, 1.32, 0.64, 1)',
+              pointerEvents: 'none'
+            }}
+          />
           <button
-            className={`chip ${sec === 'general' ? 'active' : ''}`}
+            type="button"
             onClick={() => setSec('general')}
-            style={{ padding: '4px 11px', fontSize: 12 }}
+            style={{
+              position: 'relative',
+              zIndex: 1,
+              border: 'none',
+              background: 'transparent',
+              width: 56,
+              padding: '4.5px 0',
+              fontSize: 12,
+              fontWeight: sec === 'general' ? 500 : 400,
+              cursor: 'pointer',
+              color: sec === 'general' ? 'var(--chip-active-fg)' : 'var(--text-muted)',
+              transition: 'color 220ms ease'
+            }}
           >
             常规
           </button>
           <button
-            className={`chip ${sec === 'plugins' ? 'active' : ''}`}
+            type="button"
             onClick={() => setSec('plugins')}
-            style={{ padding: '4px 11px', fontSize: 12 }}
+            style={{
+              position: 'relative',
+              zIndex: 1,
+              border: 'none',
+              background: 'transparent',
+              width: 86,
+              padding: '4.5px 0',
+              fontSize: 12,
+              fontWeight: sec === 'plugins' ? 500 : 400,
+              cursor: 'pointer',
+              color: sec === 'plugins' ? 'var(--chip-active-fg)' : 'var(--text-muted)',
+              transition: 'color 220ms ease'
+            }}
           >
             音源 ({plugins.length})
           </button>
         </div>
       }
       onClose={onClose}
-      width={388}
+      width={408}
     >
       {sec === 'general' ? (
         <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -1099,7 +1187,7 @@ export function SettingsDrawer({
           <div style={{ padding: '2px 4px 2px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
               <span style={{ fontSize: 17, fontWeight: 600 }}>MK音乐</span>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>v1.0.18</span>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>v1.0.19</span>
             </div>
             <button
               className="chip"
@@ -1207,7 +1295,7 @@ export function SettingsDrawer({
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                     <button
-                      className="icon-btn"
+                      className="icon-btn btn-spin"
                       title="立即同步"
                       disabled={cloudSyncing}
                       onClick={onCloudSyncNow}
@@ -1216,7 +1304,7 @@ export function SettingsDrawer({
                       <RefreshCw size={15} className={cloudSyncing ? 'spin' : ''} />
                     </button>
                     <button
-                      className="icon-btn"
+                      className="icon-btn btn-next"
                       title="退出登录"
                       onClick={onCloudSignOut}
                       style={{ width: 30, height: 30, color: 'var(--text-muted)' }}
@@ -1363,39 +1451,77 @@ export function SettingsDrawer({
             )}
           </div>
 
-          {/* 1-Row Theme Selector */}
+          {/* 1-Row Theme Selector with Silky Q-Bounce Sliding Black Pill */}
           <div
             className="frosted"
             style={{
               borderRadius: 16,
-              padding: '11px 14px',
+              padding: '10px 14px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between'
             }}
           >
             <span style={{ fontSize: 13.5, fontWeight: 500 }}>主题</span>
-            <div style={{ display: 'flex', gap: 5 }}>
+            <div
+              style={{
+                position: 'relative',
+                display: 'inline-flex',
+                background: 'var(--seg-track)',
+                borderRadius: 999,
+                padding: 3
+              }}
+            >
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 3,
+                  left: 3,
+                  width: 52,
+                  height: 'calc(100% - 6px)',
+                  borderRadius: 999,
+                  background: 'var(--chip-active-bg)',
+                  boxShadow: '0 2px 8px rgba(14, 18, 28, 0.14)',
+                  transform: `translate3d(${themeIdx * 52}px, 0, 0)`,
+                  transition: 'transform 400ms cubic-bezier(0.34, 1.44, 0.64, 1)',
+                  pointerEvents: 'none'
+                }}
+              />
               {(
                 [
                   ['SYSTEM', '系统'],
                   ['LIGHT', '浅色'],
                   ['DARK', '深色']
                 ] as const
-              ).map(([m, label]) => (
-                <button
-                  key={m}
-                  className={`chip ${themeMode === m ? 'active' : ''}`}
-                  onClick={() => onSetTheme(m)}
-                  style={{ padding: '4px 11px', fontSize: 12 }}
-                >
-                  {label}
-                </button>
-              ))}
+              ).map(([m, label]) => {
+                const active = themeMode === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => onSetTheme(m)}
+                    style={{
+                      position: 'relative',
+                      zIndex: 1,
+                      border: 'none',
+                      background: 'transparent',
+                      width: 52,
+                      padding: '4.5px 0',
+                      fontSize: 12,
+                      fontWeight: active ? 500 : 400,
+                      cursor: 'pointer',
+                      color: active ? 'var(--chip-active-fg)' : 'var(--text-muted)',
+                      transition: 'color 220ms ease'
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Minimalist Close-to-Tray Row */}
+          {/* Minimalist Close-to-Tray Row with Q-Bounce Sliding Switch */}
           <div
             className="frosted"
             style={{
@@ -1408,13 +1534,7 @@ export function SettingsDrawer({
             }}
           >
             <span style={{ fontSize: 13.5, fontWeight: 500 }}>关闭时最小化到托盘</span>
-            <button
-              className={`chip ${closeToTray ? 'active' : ''}`}
-              onClick={() => onSetCloseToTray(!closeToTray)}
-              style={{ padding: '4px 12px', fontSize: 12 }}
-            >
-              {closeToTray ? '开启' : '关闭'}
-            </button>
+            {renderToggleSwitch(closeToTray, () => onSetCloseToTray(!closeToTray), '关闭时最小化到托盘')}
           </div>
 
           {/* Minimalist Backup & Sync */}
@@ -1448,7 +1568,8 @@ export function SettingsDrawer({
           </div>
         </div>
       ) : (
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 11, minHeight: 0 }}>
+          {/* Mobile-Inspired Unified Smart Batch Import Pill */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1457,48 +1578,77 @@ export function SettingsDrawer({
                 setPluginUrl('');
               }
             }}
-            style={{ display: 'flex', gap: 8 }}
+            className="frosted"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              borderRadius: 999,
+              padding: '5px 5px 5px 15px'
+            }}
           >
             <input
               value={pluginUrl}
               onChange={(e) => setPluginUrl(e.target.value)}
-              placeholder="粘贴音源或仓库链接"
-              className="frosted"
+              placeholder="粘贴 GitHub 仓库 / JSON / .js 链接..."
               style={{
                 flex: 1,
-                height: 36,
-                borderRadius: 999,
+                height: 30,
                 border: 'none',
                 outline: 'none',
-                padding: '0 14px',
+                background: 'transparent',
                 color: 'var(--text-primary)',
                 fontSize: 12.5
               }}
             />
-            <button type="submit" className="chip active">
+            <button type="submit" className="chip active" style={{ padding: '6px 14px', fontSize: 12 }}>
               导入
             </button>
           </form>
 
+          {/* Clean Action Bar matching Mobile: `导入文件` + `一键测活` */}
           <div style={{ display: 'flex', gap: 8 }}>
-            <button className="chip" onClick={onPickPluginFile} style={{ flex: 1, justifyContent: 'center', color: 'var(--text-primary)', fontSize: 12.5 }}>
-              <FileCode2 size={14} />
-              本地脚本
+            <button
+              className="chip active"
+              onClick={onPickPluginFile}
+              style={{ flex: 1, justifyContent: 'center', padding: '7.5px 0', fontSize: 12.5 }}
+            >
+              <Upload size={14} />
+              导入文件
             </button>
-            <button className="chip" onClick={onBatchTestPlugins} style={{ flex: 1, justifyContent: 'center', color: 'var(--text-primary)', fontSize: 12.5 }}>
+            <button
+              className="chip"
+              onClick={onBatchTestPlugins}
+              style={{ flex: 1, justifyContent: 'center', padding: '7.5px 0', color: 'var(--text-primary)', fontSize: 12.5 }}
+            >
               <Zap size={14} />
-              全部测活
+              一键测活
             </button>
           </div>
 
           {pluginImportStatus && (
-            <div style={{ fontSize: 12, color: 'var(--live)', paddingLeft: 4 }}>{pluginImportStatus}</div>
+            <div
+              className="frosted"
+              style={{
+                borderRadius: 14,
+                padding: '8px 12px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                fontSize: 12,
+                color: 'var(--text-primary)'
+              }}
+            >
+              <Loader2 size={14} className="spin" />
+              <span>{pluginImportStatus}</span>
+            </div>
           )}
 
-          <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {/* Mobile-Inspired Clean Plugin Cards (`测试` Pill + Q-Bounce Toggle Switch + Delete) */}
+          <div className="popover-scroll" style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8, paddingRight: 2 }}>
             {plugins.length === 0 ? (
-              <div style={{ margin: 'auto', color: 'var(--text-soft)', fontSize: 12.5 }}>
-                暂无音源，粘贴链接或导入备份即可
+              <div style={{ margin: 'auto', color: 'var(--text-soft)', fontSize: 12.5, textAlign: 'center', lineHeight: 1.7 }}>
+                暂未安装音源插件<br />支持粘贴链接批量导入或点击「导入文件」
               </div>
             ) : (
               plugins.map((p) => {
@@ -1509,8 +1659,8 @@ export function SettingsDrawer({
                     onClick={() => onSelectPlugin(p.id)}
                     className="frosted card-interactive"
                     style={{
-                      borderRadius: 15,
-                      padding: '9px 12px',
+                      borderRadius: 18,
+                      padding: '10px 13px',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
@@ -1518,52 +1668,53 @@ export function SettingsDrawer({
                       background: isActive ? 'var(--glass-elevated)' : undefined
                     }}
                   >
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span className="line-clamp-1" style={{ fontSize: 13.5, fontWeight: 600 }}>
-                          {p.name}
-                        </span>
-                        {isActive && (
-                          <span style={{ fontSize: 10, color: 'var(--live)', fontWeight: 600 }}>使用中</span>
-                        )}
-                      </div>
-                      <div className="line-clamp-1" style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                        {p.type === 'LX_SOURCE' ? '洛雪音源' : 'MusicFree'} · v{p.version}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
+                      <FileCode2 size={18} color={p.enabled ? 'var(--text-primary)' : 'var(--text-soft)'} style={{ flexShrink: 0 }} />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span className="line-clamp-1" style={{ fontSize: 13.5, fontWeight: 600 }}>
+                            {p.name}
+                          </span>
+                          {isActive && (
+                            <span style={{ fontSize: 10.5, color: 'var(--live)', fontWeight: 600, flexShrink: 0 }}>使用中</span>
+                          )}
+                        </div>
+                        <div className="line-clamp-1" style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                          {p.type === 'LX_SOURCE' ? '洛雪音源' : 'MusicFree'} · v{p.version}
+                        </div>
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                       <button
-                        className="icon-btn"
-                        title="单独测活"
+                        className="chip"
+                        title="测活此音源"
                         onClick={(e) => {
                           e.stopPropagation();
                           onTestPlugin(p);
                         }}
-                        style={{ width: 28, height: 28, color: 'var(--text-muted)' }}
+                        style={{ padding: '4px 10px', fontSize: 11.5, color: 'var(--text-primary)' }}
                       >
-                        <Zap size={14} />
+                        测试
                       </button>
-                      <button
-                        className={`chip ${p.enabled ? 'active' : ''}`}
-                        onClick={(e) => {
+                      {renderToggleSwitch(
+                        p.enabled,
+                        (e) => {
                           e.stopPropagation();
                           onTogglePlugin(p.id);
-                        }}
-                        style={{ padding: '3px 9px', fontSize: 11 }}
-                      >
-                        {p.enabled ? '开' : '关'}
-                      </button>
+                        },
+                        `开关 ${p.name}`
+                      )}
                       <button
-                        className="icon-btn"
+                        className="icon-btn btn-lift"
                         title="删除音源"
                         onClick={(e) => {
                           e.stopPropagation();
                           onDeletePlugin(p.id);
                         }}
-                        style={{ width: 28, height: 28, color: 'var(--text-soft)' }}
+                        style={{ width: 28, height: 28, color: 'var(--text-muted)' }}
                       >
-                        <Trash2 size={14} />
+                        <Trash2 size={15} />
                       </button>
                     </div>
                   </div>

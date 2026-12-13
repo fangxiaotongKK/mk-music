@@ -176,13 +176,81 @@ body.lyrics-window-body {
   color: var(--text-primary);
   border-radius: 999px;
   cursor: pointer;
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), background 200ms ease, color 200ms ease, opacity 200ms ease;
+  transition: transform 240ms cubic-bezier(0.34, 1.45, 0.64, 1), background 200ms ease, color 200ms ease, opacity 200ms ease;
+}
+.icon-btn svg {
+  transition: transform 280ms cubic-bezier(0.34, 1.48, 0.64, 1), color 200ms ease, fill 200ms ease;
 }
 .icon-btn:hover {
   background: var(--glass-hover);
 }
 .icon-btn:active {
-  transform: scale(0.90);
+  transform: scale(0.88);
+}
+
+/* Tactile Spring Micro-Animations for Desktop Icon Controls */
+@keyframes iconPopBounce {
+  0% { transform: scale(0.72); }
+  55% { transform: scale(1.22); }
+  80% { transform: scale(0.95); }
+  100% { transform: scale(1); }
+}
+@keyframes heartPopBounce {
+  0% { transform: scale(0.75); }
+  45% { transform: scale(1.36); }
+  75% { transform: scale(0.90); }
+  100% { transform: scale(1); }
+}
+.icon-pop {
+  animation: iconPopBounce 340ms cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+.btn-spin:hover svg {
+  transform: rotate(68deg) scale(1.06);
+}
+.btn-search:hover svg {
+  transform: rotate(-12deg) scale(1.12);
+}
+.btn-pin:hover svg {
+  transform: scale(1.14);
+}
+.btn-heart:hover svg {
+  transform: scale(1.16);
+}
+.btn-heart.is-fav svg {
+  animation: heartPopBounce 380ms cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+.btn-prev:hover svg {
+  transform: translateX(-2.5px) scale(1.08);
+}
+.btn-prev:active svg {
+  transform: translateX(-4.5px) scale(0.92);
+}
+.btn-next:hover svg {
+  transform: translateX(2.5px) scale(1.08);
+}
+.btn-next:active svg {
+  transform: translateX(4.5px) scale(0.92);
+}
+.btn-play-main:hover {
+  transform: scale(1.07);
+}
+.btn-play-main:active {
+  transform: scale(0.91);
+}
+.btn-mode:hover svg {
+  transform: rotate(-18deg) scale(1.12);
+}
+.btn-lyrics:hover svg {
+  transform: rotate(-7deg) scale(1.12);
+}
+.btn-vol:hover svg {
+  transform: scale(1.14) rotate(-6deg);
+}
+.btn-lift:hover svg {
+  transform: translateY(-1.5px) scale(1.12);
+}
+.btn-collapse:hover svg {
+  transform: translateY(2.5px) scale(1.08);
 }
 
 .chip {
