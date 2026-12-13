@@ -307,6 +307,13 @@ fun ArtworkImage(
         gradientOverride ?: (theme.base to theme.mid)
     }
 
+    // Whenever artwork is missing, immediately sync ambient & progress colors to this exact default cover's tone!
+    androidx.compose.runtime.LaunchedEffect(artworkUri, fallbackSeed) {
+        if (artworkUri.isNullOrBlank() && onPaletteExtracted != null) {
+            onPaletteExtracted(theme.mid, theme.base)
+        }
+    }
+
     Box(modifier = modifier) {
         // 8 Distinct Gallery-Grade Morandi Acoustic Vector Covers (shown when cover is missing or loading)
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -328,6 +335,9 @@ fun ArtworkImage(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
+                onError = {
+                    onPaletteExtracted?.invoke(theme.mid, theme.base)
+                },
                 onSuccess = { success ->
                     val drawable = success.result.drawable
                     val bmp = (drawable as? BitmapDrawable)?.bitmap
@@ -744,7 +754,7 @@ fun RadioCardArtBackdrop(
 
 fun deterministicArtPalette(seed: String): Pair<Color, Color> {
     val t = editorialCoverThemes[abs(seed.hashCode()) % editorialCoverThemes.size]
-    return t.base to t.mid
+    return t.mid to t.base
 }
 
 /**
@@ -761,18 +771,19 @@ fun computeAdaptiveProgressColors(
     ColorUtils.colorToHSL(coverPrimary.toArgb(), hsl)
     val rawSat = hsl[1]
     val rawLit = hsl[2]
-    val isMono = rawSat < 0.10f
+    // Preserve warm/muted Morandi hues (sand, rose, sage, mauve) down to 0.06 sat instead of snapping them to blue!
+    val isMono = rawSat < 0.06f
     val hue = if (isMono) 212f else hsl[0]
 
     val softBody = if (isMono) {
-        Color(ColorUtils.HSLToColor(floatArrayOf(hue, if (isDark) 0.24f else 0.32f, if (isDark) 0.72f else 0.50f)))
+        Color(ColorUtils.HSLToColor(floatArrayOf(hue, if (isDark) 0.14f else 0.15f, if (isDark) 0.68f else 0.64f)))
     } else if (isDark) {
         Color(
             ColorUtils.HSLToColor(
                 floatArrayOf(
                     hue,
-                    (rawSat * 0.82f).coerceIn(0.28f, 0.48f),
-                    (rawLit + 0.12f).coerceIn(0.62f, 0.74f)
+                    (rawSat * 0.86f).coerceIn(0.14f, 0.44f),
+                    (rawLit + 0.12f).coerceIn(0.58f, 0.72f)
                 )
             )
         )
@@ -781,38 +792,44 @@ fun computeAdaptiveProgressColors(
             ColorUtils.HSLToColor(
                 floatArrayOf(
                     hue,
-                    (rawSat * 0.86f).coerceIn(0.32f, 0.52f),
-                    rawLit.coerceIn(0.48f, 0.58f)
+                    (rawSat * 0.80f).coerceIn(0.14f, 0.38f),
+                    (rawLit + 0.08f).coerceIn(0.58f, 0.68f)
                 )
             )
         )
     }
 
+    // Keep front saturation naturally proportional to the cover (NEVER force soft Morandi/silver covers into neon,
+    // and in Light Mode lift lightness so the colored band glides smoothly into the white edge without a dark dip!)
     val vividFront = if (isMono) {
-        Color(ColorUtils.HSLToColor(floatArrayOf(hue, if (isDark) 0.78f else 0.84f, if (isDark) 0.66f else 0.50f)))
+        Color(ColorUtils.HSLToColor(floatArrayOf(hue, if (isDark) 0.28f else 0.24f, if (isDark) 0.76f else 0.70f)))
     } else if (isDark) {
+        val targetS = if (rawSat < 0.24f) (rawSat * 1.28f).coerceIn(0.18f, 0.40f)
+        else (rawSat * 1.18f).coerceIn(0.38f, 0.66f)
         Color(
             ColorUtils.HSLToColor(
                 floatArrayOf(
                     hue,
-                    (rawSat * 1.45f).coerceIn(0.78f, 0.94f),
-                    (rawLit + 0.10f).coerceIn(0.60f, 0.72f)
+                    targetS,
+                    (rawLit + 0.15f).coerceIn(0.62f, 0.74f)
                 )
             )
         )
     } else {
+        val targetS = if (rawSat < 0.24f) (rawSat * 1.12f).coerceIn(0.18f, 0.36f)
+        else (rawSat * 1.05f).coerceIn(0.32f, 0.56f)
         Color(
             ColorUtils.HSLToColor(
                 floatArrayOf(
                     hue,
-                    (rawSat * 1.48f).coerceIn(0.80f, 0.95f),
-                    rawLit.coerceIn(0.46f, 0.56f)
+                    targetS,
+                    (rawLit + 0.14f).coerceIn(0.64f, 0.74f)
                 )
             )
         )
     }
 
-    val deepScale = if (isDark) 0.72f else 0.88f
+    val deepScale = if (isDark) 0.72f else 0.94f
     val deepTail = Color(
         red = (softBody.red * deepScale).coerceIn(0f, 1f),
         green = (softBody.green * deepScale).coerceIn(0f, 1f),

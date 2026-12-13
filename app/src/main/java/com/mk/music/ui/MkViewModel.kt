@@ -350,7 +350,7 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (art.isNullOrBlank()) {
                 if (track.sourceType != TrackSourceType.RADIO_LIVE && playback.value.currentTrack?.id == track.id) {
-                    val (c1, c2) = deterministicArtPalette(track.title + track.artist)
+                    val (c1, c2) = deterministicArtPalette(track.title)
                     playerController.updateAmbientColors(c1, c2)
                 }
                 return@launch
@@ -367,7 +367,7 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
                     val bmp = (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
                         ?: return@runCatching null
                     val pal = androidx.palette.graphics.Palette.from(bmp).maximumColorCount(8).generate()
-                    val fallback = deterministicArtPalette(track.title + track.artist)
+                    val fallback = deterministicArtPalette(track.title)
                     val c1 = pal.getVibrantColor(
                         pal.getLightVibrantColor(
                             pal.getDominantColor(fallback.first.toArgb())
@@ -378,7 +378,7 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
                 }.getOrNull()
             }
             if (playback.value.currentTrack?.id != track.id) return@launch
-            val (p, s) = colors ?: deterministicArtPalette(track.title + track.artist)
+            val (p, s) = colors ?: deterministicArtPalette(track.title)
             playerController.updateAmbientColors(p, s)
         }
     }

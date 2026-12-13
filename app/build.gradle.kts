@@ -22,8 +22,8 @@ android {
         applicationId = "com.mk.music"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.1.0"
+        versionCode = 14
+        versionName = "1.1.1"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -76,6 +76,15 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+
+    applicationVariants.all {
+        val vName = versionName ?: defaultConfig.versionName
+        val isRel = buildType.name == "release"
+        outputs.all {
+            val impl = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
+            impl?.outputFileName = if (isRel) "MKMusic-v$vName.apk" else "MKMusic-v$vName-${buildType.name}.apk"
         }
     }
 }
