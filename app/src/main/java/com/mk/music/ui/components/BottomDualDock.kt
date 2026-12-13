@@ -100,7 +100,7 @@ fun BottomDualDock(
                 modifier = Modifier
                     .weight(1f)
                     .height(62.dp)
-                    .bouncyClickable(pressedScale = 0.97f, onClick = onOpenNowPlaying),
+                    .bouncyClickable(enabled = track != null, pressedScale = 0.97f, onClick = onOpenNowPlaying),
                 shape = CircleShape,
                 containerColor = colors.glassPill,
                 elevation = 18.dp,
@@ -120,13 +120,14 @@ fun BottomDualDock(
                         ArtworkImage(
                             artworkUri = track?.artworkUri,
                             fallbackSeed = track?.title ?: "MK",
+                            useMinimalFallback = track == null,
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(CircleShape)
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = track?.title ?: "点击探索或播放本地音乐",
+                                text = track?.title ?: "MK音乐",
                                 color = colors.textPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -134,7 +135,7 @@ fun BottomDualDock(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = if (track == null) "纯净无广告"
+                                text = if (track == null) "点选歌曲开始聆听"
                                 else if (track.isLiveStream) "LIVE · ${track.artist}"
                                 else track.artist,
                                 color = colors.textMuted,
@@ -144,16 +145,16 @@ fun BottomDualDock(
                             )
                         }
 
-                        // Single Play/Pause Circle
+                        // Single Play/Pause Circle (inert & subtly dimmed when queue is empty)
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(colors.playButtonBg)
-                                .bouncyClickable(pressedScale = 0.88f, onClick = onTogglePlay),
+                                .background(colors.playButtonBg.copy(alpha = if (track != null) 1f else 0.42f))
+                                .bouncyClickable(enabled = track != null, pressedScale = 0.88f, onClick = onTogglePlay),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (playback.isBuffering) {
+                            if (playback.isBuffering && track != null) {
                                 CircularProgressIndicator(
                                     color = colors.playButtonFg,
                                     strokeWidth = 2.dp,
@@ -161,7 +162,7 @@ fun BottomDualDock(
                                 )
                             } else {
                                 Icon(
-                                    imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    imageVector = if (playback.isPlaying && track != null) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = "播放暂停",
                                     tint = colors.playButtonFg,
                                     modifier = Modifier.size(22.dp)

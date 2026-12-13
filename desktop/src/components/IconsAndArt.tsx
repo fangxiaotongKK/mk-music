@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Podcast, Radio } from 'lucide-react';
+import { Disc3, Podcast, Radio } from 'lucide-react';
 import mkLogoPng from '../assets/mk-logo.png';
 
 /**
@@ -140,6 +140,7 @@ export function CoverArt({
   size = 48,
   radius = 13,
   kind = 'music',
+  minimal = false,
   className = ''
 }: {
   src?: string | null;
@@ -147,16 +148,18 @@ export function CoverArt({
   size?: number | string;
   radius?: number;
   kind?: 'music' | 'radio' | 'podcast';
+  minimal?: boolean;
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setFailed(false);
   }, [src]);
-  const themeIdx = useMemo(() => hashStr(seed) % MORANDI_THEMES.length, [seed]);
-  const [base, mid] = MORANDI_THEMES[themeIdx];
+  const themeIdx = useMemo(() => (minimal ? 0 : hashStr(seed) % MORANDI_THEMES.length), [seed, minimal]);
+  const [base, mid, glow] = MORANDI_THEMES[themeIdx];
   const showImg = Boolean(src && !failed);
   const defaultSrc = useMemo(() => getDefaultCoverArt(seed).src, [seed]);
+  const iconPx = typeof size === 'number' ? Math.round(size * 0.42) : 26;
 
   return (
     <div
@@ -174,18 +177,34 @@ export function CoverArt({
         justifyContent: 'center'
       }}
     >
-      <img
-        src={defaultSrc}
-        alt=""
-        loading="lazy"
-        style={{
-          position: 'absolute',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-          objectFit: 'cover'
-        }}
-      />
+      {minimal ? (
+        <>
+          <svg
+            width="100%"
+            height="100%"
+            viewBox="0 0 80 80"
+            style={{ position: 'absolute', inset: 0, opacity: 0.42 }}
+          >
+            <circle cx="66" cy="18" r="34" fill={glow} fillOpacity="0.28" />
+            <circle cx="62" cy="56" r="24" stroke="#fff" strokeOpacity="0.22" strokeWidth="1.4" fill="none" />
+            <circle cx="62" cy="56" r="38" stroke="#fff" strokeOpacity="0.14" strokeWidth="1.2" fill="none" />
+          </svg>
+          <Disc3 size={iconPx} color="rgba(255,255,255,0.82)" strokeWidth={1.6} />
+        </>
+      ) : (
+        <img
+          src={defaultSrc}
+          alt=""
+          loading="lazy"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover'
+          }}
+        />
+      )}
 
       {showImg && (
         <img

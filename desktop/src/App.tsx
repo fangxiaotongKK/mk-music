@@ -632,7 +632,8 @@ function MainDesktopApp() {
   const togglePlayPause = useCallback(() => {
     const driver = audioRef.current;
     if (!driver) return;
-    if (!driver.audio.src && currentTrack) {
+    if (!currentTrack || queueRef.current.length === 0 || indexRef.current < 0) return;
+    if (!driver.audio.src) {
       playAtIndex(queueRef.current, indexRef.current, posRef.current);
       return;
     }
@@ -653,7 +654,13 @@ function MainDesktopApp() {
       setIsBuffering(false);
     };
     const onPause = () => setIsPlaying(false);
-    const onWaiting = () => setIsBuffering(true);
+    const onWaiting = () => {
+      if (queueRef.current.length === 0 || indexRef.current < 0) {
+        setIsBuffering(false);
+        return;
+      }
+      setIsBuffering(true);
+    };
     const onCanPlay = () => setIsBuffering(false);
     const onTime = () => {
       setPositionMs(Math.round(audio.currentTime * 1000));
@@ -1428,6 +1435,7 @@ function MainDesktopApp() {
                   seed={(currentTrack?.id ?? 'mk') + (currentTrack?.title ?? '')}
                   size={50}
                   radius={11}
+                  minimal={!currentTrack}
                   kind={
                     currentTrack?.sourceType === 'RADIO_LIVE'
                       ? 'radio'
@@ -1455,7 +1463,7 @@ function MainDesktopApp() {
                   {currentTrack?.title || 'MK音乐'}
                 </div>
                 <div className="line-clamp-1" style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-muted)', marginTop: 2 }}>
-                  {currentTrack ? currentTrack.artist : '点选歌曲或国内电台开始聆听'}
+                  {currentTrack ? currentTrack.artist : '点选歌曲开始聆听'}
                 </div>
               </div>
             </div>
@@ -1508,25 +1516,41 @@ function MainDesktopApp() {
               </span>
             </button>
 
-            <button className="icon-btn btn-prev" title="上一首" onClick={skipPrev} style={{ width: 38, height: 38 }}>
+            <button
+              className="icon-btn btn-prev"
+              title="上一首"
+              disabled={!currentTrack}
+              onClick={skipPrev}
+              style={{
+                width: 38,
+                height: 38,
+                opacity: currentTrack ? 1 : 0.4,
+                cursor: currentTrack ? 'pointer' : 'default',
+                pointerEvents: currentTrack ? 'auto' : 'none'
+              }}
+            >
               <SkipBack size={19} fill="currentColor" />
             </button>
 
             <button
               className="icon-btn btn-play-main"
-              title={isPlaying ? '暂停 (Space)' : '播放 (Space)'}
+              title={currentTrack ? (isPlaying ? '暂停 (Space)' : '播放 (Space)') : undefined}
+              disabled={!currentTrack}
               onClick={togglePlayPause}
               style={{
                 width: 46,
                 height: 46,
                 background: 'var(--play-bg)',
                 color: 'var(--play-fg)',
-                boxShadow: '0 6px 18px rgba(14, 18, 28, 0.16)'
+                opacity: currentTrack ? 1 : 0.42,
+                cursor: currentTrack ? 'pointer' : 'default',
+                pointerEvents: currentTrack ? 'auto' : 'none',
+                boxShadow: currentTrack ? '0 6px 18px rgba(14, 18, 28, 0.16)' : 'none'
               }}
             >
-              {isBuffering ? (
+              {isBuffering && currentTrack ? (
                 <Loader2 size={20} className="spin" />
-              ) : isPlaying ? (
+              ) : isPlaying && currentTrack ? (
                 <span key="pause" className="icon-pop" style={{ display: 'inline-flex' }}>
                   <Pause size={19} fill="currentColor" />
                 </span>
@@ -1537,7 +1561,19 @@ function MainDesktopApp() {
               )}
             </button>
 
-            <button className="icon-btn btn-next" title="下一首" onClick={() => skipNext(false)} style={{ width: 38, height: 38 }}>
+            <button
+              className="icon-btn btn-next"
+              title="下一首"
+              disabled={!currentTrack}
+              onClick={() => skipNext(false)}
+              style={{
+                width: 38,
+                height: 38,
+                opacity: currentTrack ? 1 : 0.4,
+                cursor: currentTrack ? 'pointer' : 'default',
+                pointerEvents: currentTrack ? 'auto' : 'none'
+              }}
+            >
               <SkipForward size={19} fill="currentColor" />
             </button>
 
@@ -1892,8 +1928,10 @@ function MainDesktopApp() {
                   setQueue([]);
                   setCurrentIndex(-1);
                   setIsPlaying(false);
+                  setIsBuffering(false);
                   setPositionMs(0);
                   setDurationMs(0);
+                  setLyrics([]);
                   persistSessionNow([], -1, 0, playModeRef.current);
                 }}
                 onPlayTrack={(t) => {

@@ -301,6 +301,7 @@ fun ArtworkImage(
     fallbackSeed: String,
     modifier: Modifier = Modifier,
     gradientOverride: Pair<Color, Color>? = null,
+    useMinimalFallback: Boolean = false,
     onPaletteExtracted: ((Color, Color) -> Unit)? = null,
     onImageDimensions: ((Int, Int) -> Unit)? = null
 ) {
@@ -320,14 +321,14 @@ fun ArtworkImage(
     }
 
     Box(modifier = modifier) {
-        if (gradientOverride != null) {
-            val styleIndex = remember(fallbackSeed) { abs(fallbackSeed.hashCode()) % editorialCoverThemes.size }
+        if (gradientOverride != null || useMinimalFallback) {
+            val styleIndex = if (useMinimalFallback) 0 else remember(fallbackSeed) { abs(fallbackSeed.hashCode()) % editorialCoverThemes.size }
             val theme = editorialCoverThemes[styleIndex]
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawEditorialDefaultCover(
                     styleIndex = styleIndex,
-                    base = gradientOverride.first,
-                    mid = gradientOverride.second,
+                    base = gradientOverride?.first ?: theme.base,
+                    mid = gradientOverride?.second ?: theme.mid,
                     glow = theme.glow
                 )
             }
