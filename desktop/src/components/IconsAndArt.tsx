@@ -185,9 +185,9 @@ export function CoverArt({
             viewBox="0 0 80 80"
             style={{ position: 'absolute', inset: 0, opacity: 0.42 }}
           >
-            <circle cx="66" cy="18" r="34" fill={glow} fillOpacity="0.28" />
-            <circle cx="62" cy="56" r="24" stroke="#fff" strokeOpacity="0.22" strokeWidth="1.4" fill="none" />
-            <circle cx="62" cy="56" r="38" stroke="#fff" strokeOpacity="0.14" strokeWidth="1.2" fill="none" />
+            <circle cx="40" cy="40" r="34" fill={glow} fillOpacity="0.22" />
+            <circle cx="40" cy="40" r="24" stroke="#fff" strokeOpacity="0.22" strokeWidth="1.4" fill="none" />
+            <circle cx="40" cy="40" r="34" stroke="#fff" strokeOpacity="0.14" strokeWidth="1.2" fill="none" />
           </svg>
           <Disc3 size={iconPx} color="rgba(255,255,255,0.82)" strokeWidth={1.6} />
         </>

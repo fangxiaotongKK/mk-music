@@ -36,6 +36,7 @@ import {
   type Track,
   type UserPlaylist
 } from '../../shared/types';
+import pkg from '../../package.json';
 import { formatTime } from '../utils/audioEngine';
 import { CoverArt } from './IconsAndArt';
 
@@ -1638,7 +1639,7 @@ export function SettingsDrawer({
           <div style={{ padding: '2px 4px 2px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
               <span style={{ fontSize: 17, fontWeight: 600 }}>MK音乐</span>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>v1.1.0</span>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>v{pkg.version}</span>
             </div>
             <button
               className="chip"

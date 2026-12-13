@@ -483,8 +483,8 @@ private fun DrawScope.drawEditorialDefaultCover(
     // 4. Distinct minimalist acoustic motif per template (0..7)
     when (styleIndex % 8) {
         0 -> {
-            // Minimal Vinyl Disc with micro-grooves & frosted spindle
-            val c = Offset(w * 0.54f, h * 0.48f)
+            // Minimal Vinyl Disc with micro-grooves & frosted spindle (strictly dead-center!)
+            val c = Offset(w * 0.5f, h * 0.5f)
             drawCircle(color = Color.White.copy(alpha = 0.10f), radius = m * 0.34f, center = c)
             listOf(0.34f, 0.28f, 0.22f, 0.16f).forEach { r ->
                 drawCircle(
