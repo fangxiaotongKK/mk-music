@@ -176,7 +176,89 @@ def generate_lofi_bgm_loop(out_wav: Path) -> float:
     return duration
 
 
+def generate_transition_chime(out_wav: Path) -> float:
+    """
+    Generates a crisp, tasteful broadcast news-transition stinger (1.40s stereo WAV)
+    harmonized in C major / Fmaj9 to match the morning lo-fi Rhodes BGM:
+    - 0.20s natural breath after previous story
+    - Gentle stereo marimba + glassy Rhodes 3-note ascending motif (G5 -> A5 -> C6)
+      with a subtle airy whoosh bed, panning softly Left -> Center -> Right
+    - Smooth natural tail into the next news headline
+    """
+    duration = 1.40
+    n_samples = int(SAMPLE_RATE * duration)
+    left = [0.0] * n_samples
+    right = [0.0] * n_samples
+
+    # 1. Whisper-soft filtered airy swoosh (0.10s -> 0.62s) for modern podcast polish
+    rng = random.Random(20261218)
+    swoosh_start = int(0.10 * SAMPLE_RATE)
+    swoosh_len = int(0.52 * SAMPLE_RATE)
+    bp1 = 0.0
+    bp2 = 0.0
+    for j in range(swoosh_len):
+        t = j / SAMPLE_RATE
+        prog = t / 0.52
+        env = math.sin(math.pi * prog) ** 1.6
+        white = rng.uniform(-1.0, 1.0)
+        # Gentle resonant-like smoothing sweep
+        a = 0.04 + 0.14 * math.sin(math.pi * prog)
+        bp1 = bp1 + a * (white - bp1)
+        bp2 = bp2 + 0.035 * (bp1 - bp2)
+        air = (bp1 - bp2) * env * 0.09
+        pan = 0.30 + 0.40 * prog
+        left[swoosh_start + j] += air * (1.0 - pan)
+        right[swoosh_start + j] += air * pan
+
+    # 2. Warm 3-note marimba / Rhodes bell motif: G5 (79) -> A5 (81) -> C6 (84)
+    # Harmonizes seamlessly over every bar of our Fmaj9 / Em7 / Dm9 / Cmaj9 BGM!
+    notes = [
+        # (start_sec, midi, pan, amp, decay_rate)
+        (0.22, 79, 0.36, 0.23, 5.2),  # G5
+        (0.35, 81, 0.50, 0.25, 4.8),  # A5
+        (0.49, 84, 0.64, 0.30, 3.1),  # C6 (resolving sparkle)
+        (0.49, 72, 0.50, 0.14, 3.4),  # C5 warm octave undertone
+    ]
+    for start_sec, midi_note, pan, amp, decay in notes:
+        hz = midi_to_hz(midi_note)
+        s0 = int(start_sec * SAMPLE_RATE)
+        note_samples = min(n_samples - s0, int(0.85 * SAMPLE_RATE))
+        for j in range(note_samples):
+            dt = j / SAMPLE_RATE
+            # Crisp soft-mallet attack (4ms) + warm bell decay
+            atk = min(1.0, dt / 0.004)
+            env = atk * math.exp(-decay * dt)
+            # Marimba fundamental + gentle Rhodes 2nd harmonic + fleeting glassy 3rd harmonic
+            sig = (
+                math.sin(TWO_PI * hz * dt)
+                + 0.18 * math.sin(TWO_PI * hz * 2.0 * dt) * math.exp(-3.5 * dt)
+                + 0.06 * math.sin(TWO_PI * hz * 3.0 * dt) * math.exp(-9.0 * dt)
+            ) * env * amp
+            left[s0 + j] += sig * (1.0 - pan)
+            right[s0 + j] += sig * pan
+
+    # 3. Gentle fade-in/out guard at edges & peak scaling to comfortable broadcast stinger level (~-10 dBFS peak)
+    peak = max(max(abs(x) for x in left), max(abs(x) for x in right), 1e-6)
+    gain = 0.34 / peak
+    pcm = array.array("h")
+    for idx in range(n_samples):
+        sl = max(-0.95, min(0.95, left[idx] * gain))
+        sr = max(-0.95, min(0.95, right[idx] * gain))
+        pcm.append(int(sl * 32767))
+        pcm.append(int(sr * 32767))
+
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(SAMPLE_RATE)
+        wf.writeframes(pcm.tobytes())
+
+    return duration
+
+
 if __name__ == "__main__":
     p = Path("test_bgm.wav")
     dur = generate_lofi_bgm_loop(p)
-    print(f"Generated {p} ({dur}s, {p.stat().st_size / 1024:.1f} KB)")
+    c = Path("test_chime.wav")
+    cdur = generate_transition_chime(c)
+    print(f"Generated {p} ({dur}s, {p.stat().st_size / 1024:.1f} KB) and {c} ({cdur}s)")

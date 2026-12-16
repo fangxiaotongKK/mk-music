@@ -40,7 +40,7 @@ import feedparser
 import requests
 from mutagen.mp3 import MP3
 
-from bgm_generator import generate_lofi_bgm_loop
+from bgm_generator import generate_lofi_bgm_loop, generate_transition_chime
 
 BEIJING_TZ = timezone(timedelta(hours=8))
 WEEKDAY_CN = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
@@ -245,18 +245,18 @@ def call_gemini_solo_script(
 - **温润松弛、有洞察力、像朋友在清晨喝着咖啡跟你聊天**——绝不要像新闻联播那样死板背稿，也不要过度浮夸喊麦。
 - 善用自然口语过渡（如“说起来很有意思”“如果你平时也在用这类工具”“把镜头拉回国内”“聊完这几条重磅头条，咱们再快速扫一眼今天的几条行业快讯”），把复杂的大模型参数、架构、产品变化讲成一听就懂的清晰脉络和真实价值。
 
-### 节目结构与长度要求（目标播报时长约 {target_minutes} 分钟，全文总字数严格控制在 {min_chars}~{max_chars} 汉字，分成 8~11 个自然章节段落）
-1. **第 1 段 · 温暖开场（约 180~240 字）**：亲切向听众问早安，报出「{date_label}」与《MK 每日 AI 科技早报》，顺口点出今天最精彩的 2~3 个焦点悬念。
-2. **第 2~{headline_count + 1} 段 · 深度头条精讲（共 {headline_count} 条重磅新闻，每条独立 1~2 段，每条约 450~620 字）**：
+### 节目结构与长度要求（目标播报时长约 {target_minutes} 分钟，全文总字数严格控制在 {min_chars}~{max_chars} 汉字，严格按“每个话题 1 个 segment”组织，因为程序会在每个 segment 之间插入新闻转场提示音效！）
+1. **第 1 个 segment · 温暖开场（约 180~240 字）**：亲切向听众问早安，报出「{date_label}」与《MK 每日 AI 科技早报》，顺口点出今天最精彩的 2~3 个焦点悬念。
+2. **第 2~{headline_count + 1} 个 segment · 深度头条精讲（共 {headline_count} 条重磅新闻，每条独立占 1 个 segment，每条约 480~650 字）**：
    - 精选今天最具影响力的 {headline_count} 条国内外 AI/大模型/具身智能/算力大事件（必须兼顾国内与海外动态）；
    - 每条讲透四个层次：具体发生了什么 → 核心技术/产品亮点在哪里 → 背后的竞争格局与行业信号 → 对普通用户或开发者意味着什么。
-3. **倒数第 2~3 段 · 前沿快讯速递（共 {brief_count} 条短讯，分成 1~2 个流畅播报段，每段约 350~480 字）**：
+3. **倒数第 2 个 segment · 前沿快讯速递（共 {brief_count} 条短讯合并在 1 个流畅播报 segment 内，约 550~780 字）**：
    - 串烧播报开源社区、AI 编程工具、多模态模型、投融资与大厂动向，每条都给出一句画龙点睛的观察。
-4. **最后 1 段 · 今日小结与温暖收尾（约 160~220 字）**：用一两句话串联今天科技圈的共同趋势，祝听众新的一天高效顺心，明天早间继续在 MK音乐 不见不散。
+4. **最后 1 个 segment · 今日小结与温暖收尾（约 160~220 字）**：用一两句话串联今天科技圈的共同趋势，祝听众新的一天高效顺心，明天早间继续在 MK音乐 不见不散。
 
 ### 严苛播报文本规范（直接送入神经网络语音合成引擎）
 - **绝对忠实于提供的今日素材**，严禁编造素材中没有的数据或发布事件；常见英文专有名词（OpenAI、Claude、Gemini、DeepSeek、Agent、MCP、NVIDIA 等）保留标准英文拼写，其余全部用地道流畅的中文口语。
-- **每段文本控制在 260~560 汉字之间**（非常关键，便于分段高质量语音合成并在章节间留出舒适的背景音乐呼吸空隙）。
+- **每个 segment 对应一个完整新闻话题或板块**（程序会自动按句号切分合成，无需人为拆成多个 segment，确保每声转场音效都精准落在“切换到下一条新闻”的节点上）。
 - **禁止输出**任何括号动作提示（如“（笑）”、“[音乐渐强]”）、Markdown 符号（`**`、`#`、`-`）、序号列表（`1.`、`2.`）或网址链接。
 
 ### 严格 JSON 输出格式（仅返回纯 JSON）
@@ -581,19 +581,18 @@ async def synthesize_and_mix_episode(
             if idx < len(chunks) - 1:
                 await asyncio.sleep(1.5)
 
-        # Assemble voice track with generous intro music lead-in (3.6s), section breathing pauses (1.05s),
-        # intra-section pauses (0.35s), and warm outro tail (4.2s)
+        # Assemble voice track with generous intro music lead-in (3.6s), crisp editorial news-transition
+        # stinger chime (1.40s) between chapters, intra-section pauses (0.38s), and warm outro tail (4.2s)
         lead_in_sec = 3.6
-        section_gap_sec = 1.05
         para_gap_sec = 0.38
         outro_tail_sec = 4.2
 
         sil_lead = tmp_dir / "sil_lead.wav"
-        sil_sec = tmp_dir / "sil_sec.wav"
+        chime_sec = tmp_dir / "transition_chime.wav"
         sil_para = tmp_dir / "sil_para.wav"
         sil_outro = tmp_dir / "sil_outro.wav"
         make_silence_wav(lead_in_sec, sil_lead)
-        make_silence_wav(section_gap_sec, sil_sec)
+        section_gap_sec = generate_transition_chime(chime_sec)
         make_silence_wav(para_gap_sec, sil_para)
         make_silence_wav(outro_tail_sec, sil_outro)
 
@@ -604,7 +603,7 @@ async def synthesize_and_mix_episode(
         for idx, (sec_title, txt, is_new_sec, norm_wav, dur) in enumerate(wav_segments):
             if idx > 0:
                 if is_new_sec:
-                    concat_entries.append(sil_sec)
+                    concat_entries.append(chime_sec)
                     cursor += section_gap_sec
                 else:
                     concat_entries.append(sil_para)
