@@ -505,7 +505,18 @@ class MkViewModel(application: Application) : AndroidViewModel(application) {
         if (track.sourceType == TrackSourceType.LOCAL) {
             return LocalMusicScanner.loadLocalLrc(getApplication(), track.localPath)
         }
-        if (track.sourceType == TrackSourceType.RADIO_LIVE || track.sourceType == TrackSourceType.PODCAST_RSS) {
+        if (track.sourceType == TrackSourceType.RADIO_LIVE) {
+            return emptyList()
+        }
+        if (track.sourceType == TrackSourceType.PODCAST_RSS) {
+            val stream = track.streamUri.orEmpty()
+            if (stream.contains("/ai-daily-podcast/episodes/") && stream.endsWith(".mp3", ignoreCase = true)) {
+                val lrcUrl = stream.dropLast(4) + ".lrc"
+                val rawLrc = radioRepo.fetchRawText(lrcUrl)
+                if (!rawLrc.isNullOrBlank()) {
+                    return LocalMusicScanner.parseLrc(rawLrc)
+                }
+            }
             return emptyList()
         }
         val plugin = _ui.value.plugins.firstOrNull { it.id == track.pluginId && it.enabled }

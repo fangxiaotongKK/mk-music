@@ -11,6 +11,20 @@ import com.mk.music.data.model.RadioStation
  */
 object BuiltInRadios {
     val stations: List<RadioStation> = listOf(
+        // ==================== 置顶旗舰：MK 每日 AI 科技早报（双主播每日 07:30 自动更新） ====================
+        RadioStation(
+            id = "mk_ai_daily",
+            name = "MK 每日 AI 科技早报",
+            subtitle = "每日 07:30 · 林澈 & 苏晚双主播深度解读国内外大模型与 AI 前沿",
+            category = RadioCategory.AI_TECH,
+            streamUrl = "https://xixmetnnxdayxbfyncyk.supabase.co/storage/v1/object/public/ai-daily-podcast/feed.xml",
+            isRssPodcast = true,
+            coverUrl = "https://xixmetnnxdayxbfyncyk.supabase.co/storage/v1/object/public/ai-daily-podcast/cover.jpg",
+            regionLabel = "日更",
+            subCategory = "科技商业",
+            accentHexStart = 0xFF142238,
+            accentHexEnd = 0xFF3E78A8
+        ),
         // ==================== 国内FM (全国央广 / 央视伴音 / 20+ 省市交通与城市综合台) ====================
         RadioStation(
             id = "cn_bj_traffic",
@@ -1426,7 +1440,46 @@ object BuiltInRadios {
             accentHexStart = 0xFF1E2D24,
             accentHexEnd = 0xFF4F755F
         )
+    ) + BuiltInChinesePodcasts.podcasts
+
+    /** Live FM categories (excludes podcast-only AI_TECH so 直播电台 contains purely live streams). */
+    val liveCategories: List<RadioCategory> = listOf(
+        RadioCategory.DOMESTIC_FM,
+        RadioCategory.FAVORITES,
+        RadioCategory.CN_MUSIC,
+        RadioCategory.NEWS,
+        RadioCategory.CULTURE,
+        RadioCategory.COMEDY,
+        RadioCategory.SLEEP,
+        RadioCategory.GLOBAL
     )
+
+    /** Curated Chinese podcast genre tabs inside the 精品播客 channel. */
+    val podcastGenres: List<String> = listOf(
+        "全部",
+        "收藏",
+        "科技商业",
+        "人文文化",
+        "音乐影视",
+        "故事脱口秀",
+        "生活闲聊"
+    )
+
+    fun resolvePodcastGenre(station: RadioStation): String {
+        val valid = setOf("科技商业", "人文文化", "音乐影视", "故事脱口秀", "生活闲聊")
+        if (station.subCategory in valid) return station.subCategory
+        val text = "${station.name} ${station.subtitle}".lowercase()
+        return when {
+            station.category == RadioCategory.AI_TECH || station.category == RadioCategory.NEWS -> "科技商业"
+            station.category == RadioCategory.COMEDY -> "故事脱口秀"
+            station.category == RadioCategory.CN_MUSIC -> "音乐影视"
+            station.category == RadioCategory.SLEEP -> "生活闲聊"
+            text.contains("故事") || text.contains("脱口秀") || text.contains("喜剧") || text.contains("相声") -> "故事脱口秀"
+            text.contains("音乐") || text.contains("电影") || text.contains("影视") || text.contains("游戏") -> "音乐影视"
+            text.contains("科技") || text.contains("商业") || text.contains("ai") || text.contains("硅谷") || text.contains("财经") -> "科技商业"
+            else -> "人文文化"
+        }
+    }
 
     /**
      * Ordered secondary sub-categories for each primary [RadioCategory].

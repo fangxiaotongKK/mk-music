@@ -77,6 +77,9 @@ class RadioRepository(
                         latestTimestampMs = if (st.latestTimestampMs > 0L) st.latestTimestampMs else System.currentTimeMillis()
                     )
                 }
+            } else if (st.id.startsWith("cn_pod_")) {
+                // Bulk curated Chinese podcasts already bundle verified covers & descriptions; load full episodes on tap!
+                async { st }
             } else {
                 async(Dispatchers.IO) {
                     gate.withPermit {
@@ -410,5 +413,18 @@ class RadioRepository(
             2 -> (parts[0] * 60 + parts[1]) * 1000L
             else -> 0L
         }
+    }
+
+    suspend fun fetchRawText(url: String): String? = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "MKMusic/1.1 Android")
+            .build()
+        runCatching {
+            quickClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                resp.body?.string()
+            }
+        }.getOrNull()
     }
 }

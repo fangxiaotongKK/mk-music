@@ -9,6 +9,26 @@ export function formatTime(ms: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+export function parseLrcText(raw: string): LyricLine[] {
+  if (!raw) return [];
+  const out: LyricLine[] = [];
+  const re = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+  for (const line of raw.split(/\r?\n/)) {
+    const matches = [...line.matchAll(re)];
+    if (!matches.length) continue;
+    const text = line.replace(re, '').trim();
+    if (!text) continue;
+    for (const m of matches) {
+      const min = Number(m[1]);
+      const sec = Number(m[2]);
+      const frac = m[3] ? Number(m[3].padEnd(3, '0').slice(0, 3)) : 0;
+      out.push({ timeMs: min * 60000 + sec * 1000 + frac, text });
+    }
+  }
+  out.sort((a, b) => a.timeMs - b.timeMs);
+  return out;
+}
+
 export function findActiveLyricIndex(lyrics: LyricLine[], positionMs: number): number {
   if (!lyrics.length) return -1;
   let lo = 0;

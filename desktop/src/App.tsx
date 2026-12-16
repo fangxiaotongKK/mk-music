@@ -46,7 +46,8 @@ import {
   DesktopAudioDriver,
   extractCoverColors,
   findActiveLyricIndex,
-  formatTime
+  formatTime,
+  parseLrcText
 } from './utils/audioEngine';
 import { CoverArt, getDefaultCoverArt, LuminousProgressBar, LyricBadgeIcon, MkBrandLockup, VolumeSlider } from './components/IconsAndArt';
 import { DesktopLyricsView } from './components/DesktopLyricsView';
@@ -560,6 +561,21 @@ function MainDesktopApp() {
         window.mkApi.loadLocalLyrics(track.localPath).then((l) => {
           if (resolveTokenRef.current === token) setLyrics(l);
         });
+      } else if (
+        track.sourceType === 'PODCAST_RSS' &&
+        track.streamUri &&
+        track.streamUri.includes('/ai-daily-podcast/episodes/') &&
+        /\.mp3$/i.test(track.streamUri)
+      ) {
+        const lrcUrl = track.streamUri.replace(/\.mp3$/i, '.lrc');
+        fetch(lrcUrl)
+          .then((r) => (r.ok ? r.text() : ''))
+          .then((txt) => {
+            if (txt && resolveTokenRef.current === token) {
+              setLyrics(parseLrcText(txt));
+            }
+          })
+          .catch(() => {});
       } else if (track.sourceType !== 'RADIO_LIVE' && track.sourceType !== 'PODCAST_RSS') {
         window.mkApi.fetchOnlineLyrics(track).then((l) => {
           if (resolveTokenRef.current === token) setLyrics(l);

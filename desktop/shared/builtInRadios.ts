@@ -1,6 +1,24 @@
 import type { RadioCategory, RadioStation } from './types';
+import { BUILT_IN_CHINESE_PODCASTS } from './builtInChinesePodcasts';
 
 export const BUILT_IN_RADIOS: RadioStation[] = [
+    {
+        "id": "mk_ai_daily",
+        "name": "MK 每日 AI 科技早报",
+        "subtitle": "每日 07:30 · 林澈 & 苏晚双主播深度解读国内外大模型与 AI 前沿",
+        "category": "AI_TECH",
+        "streamUrl": "https://xixmetnnxdayxbfyncyk.supabase.co/storage/v1/object/public/ai-daily-podcast/feed.xml",
+        "isRssPodcast": true,
+        "coverUrl": "https://xixmetnnxdayxbfyncyk.supabase.co/storage/v1/object/public/ai-daily-podcast/cover.jpg",
+        "accentHexStart": 4279509560,
+        "accentHexEnd": 4282284200,
+        "isCustom": false,
+        "regionLabel": "日更",
+        "subCategory": "科技商业",
+        "latestEpisodeTitle": null,
+        "latestDateText": null,
+        "latestTimestampMs": 0
+    },
     {
         "id":  "cn_bj_traffic",
         "name":  "北京交通广播 FM 103.9",
@@ -2329,8 +2347,46 @@ export const BUILT_IN_RADIOS: RadioStation[] = [
         "latestEpisodeTitle":  null,
         "latestDateText":  null,
         "latestTimestampMs":  0
-    }
+    },
+    ...BUILT_IN_CHINESE_PODCASTS
 ];
+
+export const LIVE_RADIO_CATEGORIES: { key: RadioCategory; label: string }[] = [
+  { key: 'DOMESTIC_FM', label: '交通综合' },
+  { key: 'FAVORITES', label: '收藏' },
+  { key: 'CN_MUSIC', label: '音乐电台' },
+  { key: 'NEWS', label: '新闻财经' },
+  { key: 'CULTURE', label: '人文故事' },
+  { key: 'COMEDY', label: '相声广播' },
+  { key: 'SLEEP', label: '助眠轻音' },
+  { key: 'GLOBAL', label: '国际精选' }
+];
+
+export const PODCAST_GENRES = [
+  '全部',
+  '收藏',
+  '科技商业',
+  '人文文化',
+  '音乐影视',
+  '故事脱口秀',
+  '生活闲聊'
+] as const;
+
+export type PodcastGenre = (typeof PODCAST_GENRES)[number];
+
+export function resolvePodcastGenre(station: RadioStation): string {
+  const valid = new Set(['科技商业', '人文文化', '音乐影视', '故事脱口秀', '生活闲聊']);
+  if (station.subCategory && valid.has(station.subCategory)) return station.subCategory;
+  const text = (station.name + ' ' + station.subtitle).toLowerCase();
+  if (station.category === 'AI_TECH' || station.category === 'NEWS') return '科技商业';
+  if (station.category === 'COMEDY') return '故事脱口秀';
+  if (station.category === 'CN_MUSIC') return '音乐影视';
+  if (station.category === 'SLEEP') return '生活闲聊';
+  if (/故事|脱口秀|喜剧|相声/.test(text)) return '故事脱口秀';
+  if (/音乐|电影|影视|游戏/.test(text)) return '音乐影视';
+  if (/科技|商业|ai|硅谷|财经/.test(text)) return '科技商业';
+  return '人文文化';
+}
 
 export function subCategoriesFor(category: RadioCategory): string[] {
   switch (category) {

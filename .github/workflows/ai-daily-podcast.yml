@@ -1,0 +1,40 @@
+name: MK 每日 AI 科技早报自动生成
+
+on:
+  schedule:
+    # 每天北京时间 07:30 自动生成并发布最新一期（UTC 23:30）
+    - cron: '30 23 * * *'
+  workflow_dispatch:
+    inputs:
+      gemini_model:
+        description: '可选：指定 Gemini 模型（留空则自动按最新优先级选择）'
+        required: false
+        default: ''
+
+jobs:
+  generate-podcast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install Python dependencies
+        run: pip install -r scripts/ai-daily-podcast/requirements.txt
+
+      - name: Generate & publish MK Daily AI Podcast
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SUPABASE_URL: https://xixmetnnxdayxbfyncyk.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_PODCAST_BUCKET: ai-daily-podcast
+          GEMINI_MODEL: ${{ github.event.inputs.gemini_model || '' }}
+        run: python scripts/ai-daily-podcast/generate_daily_podcast.py

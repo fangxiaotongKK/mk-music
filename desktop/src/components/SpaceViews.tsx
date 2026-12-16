@@ -12,12 +12,15 @@ import {
   Loader2,
   Play,
   Plus,
+  Podcast,
+  Radio,
   RefreshCw,
+  Search,
   Trash2,
+  X,
   AudioLines
 } from 'lucide-react';
 import {
-  RADIO_CATEGORIES,
   type InstalledPlugin,
   type OnlineChart,
   type OnlinePlaylist,
@@ -27,7 +30,13 @@ import {
   type Track,
   type UserPlaylist
 } from '../../shared/types';
-import { resolveSubCategory, subCategoriesFor } from '../../shared/builtInRadios';
+import {
+  LIVE_RADIO_CATEGORIES,
+  PODCAST_GENRES,
+  resolvePodcastGenre,
+  resolveSubCategory,
+  subCategoriesFor
+} from '../../shared/builtInRadios';
 import { formatTime } from '../utils/audioEngine';
 import { CoverArt } from './IconsAndArt';
 import chartHotImg from '../assets/charts/chart_hot.jpg';
@@ -963,64 +972,210 @@ export function RadioSpace({
   onToggleFavorite: (id: string) => void;
   onOpenAddCustom: () => void;
 }) {
+  const [channelTab, setChannelTab] = useState<'live' | 'podcast'>('live');
   const [selectedSub, setSelectedSub] = useState('全部');
+  const [selectedPodcastGenre, setSelectedPodcastGenre] = useState<string>('全部');
+  const [podcastQuery, setPodcastQuery] = useState('');
 
-  // Strictly mutually-exclusive primary category stations (ZERO cross-category duplicates!)
-  const primaryStations = useMemo(() => {
-    const base = [...customRadios, ...builtInRadios];
-    if (selectedCategory === 'FAVORITES') {
+  const effectiveLiveCat: RadioCategory = useMemo(() => {
+    return LIVE_RADIO_CATEGORIES.some((c) => c.key === selectedCategory) ? selectedCategory : 'DOMESTIC_FM';
+  }, [selectedCategory]);
+
+  // ---- Channel 1: Live FM Streams (strictly !isRssPodcast) ----
+  const livePrimaryStations = useMemo(() => {
+    const baseLive = [...customRadios, ...builtInRadios].filter((s) => !s.isRssPodcast);
+    if (effectiveLiveCat === 'FAVORITES') {
       const seen = new Set<string>();
-      return [...base, ...directoryRadios].filter((s) => {
+      return [...baseLive, ...directoryRadios.filter((s) => !s.isRssPodcast)].filter((s) => {
         if (seen.has(s.id) || !favoriteRadioIds.has(s.id)) return false;
         seen.add(s.id);
         return true;
       });
     }
-    if (selectedCategory === 'DOMESTIC_FM') {
+    if (effectiveLiveCat === 'DOMESTIC_FM') {
       const seen = new Set<string>();
-      return [...base.filter((s) => s.category === 'DOMESTIC_FM'), ...directoryRadios].filter((s) => {
+      return [...baseLive.filter((s) => s.category === 'DOMESTIC_FM'), ...directoryRadios.filter((s) => !s.isRssPodcast)].filter((s) => {
         if (seen.has(s.id)) return false;
         seen.add(s.id);
         return true;
       });
     }
-    return base.filter((s) => s.category === selectedCategory);
-  }, [selectedCategory, customRadios, builtInRadios, directoryRadios, favoriteRadioIds]);
+    return baseLive.filter((s) => s.category === effectiveLiveCat);
+  }, [effectiveLiveCat, customRadios, builtInRadios, directoryRadios, favoriteRadioIds]);
 
   const availableSubs = useMemo(() => {
-    const present = new Set(primaryStations.map((s) => resolveSubCategory(s, selectedCategory)));
-    const ordered = subCategoriesFor(selectedCategory).filter((sub) => present.has(sub));
+    const present = new Set(livePrimaryStations.map((s) => resolveSubCategory(s, effectiveLiveCat)));
+    const ordered = subCategoriesFor(effectiveLiveCat).filter((sub) => present.has(sub));
     return ordered.length >= 2 ? ['全部', ...ordered] : [];
-  }, [primaryStations, selectedCategory]);
+  }, [livePrimaryStations, effectiveLiveCat]);
 
   const effectiveSub = availableSubs.includes(selectedSub) ? selectedSub : '全部';
 
-  const displayed = useMemo(() => {
-    if (effectiveSub === '全部') return primaryStations;
-    return primaryStations.filter((s) => resolveSubCategory(s, selectedCategory) === effectiveSub);
-  }, [primaryStations, effectiveSub, selectedCategory]);
+  const displayedLive = useMemo(() => {
+    if (effectiveSub === '全部') return livePrimaryStations;
+    return livePrimaryStations.filter((s) => resolveSubCategory(s, effectiveLiveCat) === effectiveSub);
+  }, [livePrimaryStations, effectiveSub, effectiveLiveCat]);
+
+  // ---- Channel 2: Chinese Podcasts (strictly Chinese RSS podcasts + user custom RSS) ----
+  const allChinesePodcasts = useMemo(() => {
+    const seen = new Set<string>();
+    return [...customRadios, ...builtInRadios].filter((s) => {
+      if (!s.isRssPodcast) return false;
+      if (!s.isCustom && s.regionLabel === '国际') return false;
+      if (seen.has(s.id)) return false;
+      seen.add(s.id);
+      return true;
+    });
+  }, [customRadios, builtInRadios]);
+
+  const displayedPodcasts = useMemo(() => {
+    const byGenre =
+      selectedPodcastGenre === '全部'
+        ? allChinesePodcasts
+        : selectedPodcastGenre === '收藏'
+          ? allChinesePodcasts.filter((s) => favoriteRadioIds.has(s.id))
+          : allChinesePodcasts.filter((s) => resolvePodcastGenre(s) === selectedPodcastGenre);
+    const q = podcastQuery.trim().toLowerCase();
+    if (!q) return byGenre;
+    return byGenre.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        s.subtitle.toLowerCase().includes(q) ||
+        resolvePodcastGenre(s).toLowerCase().includes(q)
+    );
+  }, [allChinesePodcasts, selectedPodcastGenre, podcastQuery, favoriteRadioIds]);
+
+  const displayed = channelTab === 'live' ? displayedLive : displayedPodcasts;
 
   return (
     <div className="tab-pane-enter" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      {/* Pinned Radio Primary & Secondary Category Bars (generous 50px side gutters!) */}
+      {/* Pinned Dual-Channel Header (`直播电台` | `精品播客`) + Category Bars */}
       <div style={{ flexShrink: 0, padding: '8px 50px 10px 50px', position: 'relative', zIndex: 20 }}>
-        <div style={{ maxWidth: 1320, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {/* Tier 1 Primary Categories + Refresh & Add Icons (no duplicate search button here!) */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-            <HorizontalPillStrip gap={8}>
-              {RADIO_CATEGORIES.map((c) => (
+        <div style={{ maxWidth: 1320, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 11 }}>
+          {/* Row 1: Q-Bounce Segmented Channel Toggle + Inline Podcast Filter (when in podcast mode) + Refresh/Add */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
+              {/* Smooth Q-Bounce 2-Channel Switcher (`直播电台` | `精品播客`) */}
+              <div
+                style={{
+                  position: 'relative',
+                  display: 'inline-grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  width: 248,
+                  height: 36,
+                  padding: 3,
+                  borderRadius: 999,
+                  background: 'var(--seg-track)',
+                  flexShrink: 0
+                }}
+              >
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 3,
+                    left: 3,
+                    width: 'calc(50% - 3px)',
+                    height: 'calc(100% - 6px)',
+                    borderRadius: 999,
+                    background: 'var(--chip-active-bg)',
+                    transform: channelTab === 'live' ? 'translateX(0%)' : 'translateX(100%)',
+                    transition: 'transform 0.36s cubic-bezier(0.34, 1.48, 0.64, 1)',
+                    boxShadow: '0 2px 8px rgba(0, 0, 0, 0.14)',
+                    pointerEvents: 'none'
+                  }}
+                />
                 <button
-                  key={c.key}
-                  className={`chip ${c.key === selectedCategory ? 'active' : ''}`}
-                  onClick={() => {
-                    onSelectCategory(c.key);
-                    setSelectedSub('全部');
+                  onClick={() => setChannelTab('live')}
+                  style={{
+                    position: 'relative',
+                    zIndex: 1,
+                    border: 'none',
+                    background: 'transparent',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 5,
+                    fontSize: 13,
+                    fontWeight: channelTab === 'live' ? 600 : 500,
+                    color: channelTab === 'live' ? 'var(--chip-active-fg)' : 'var(--text-muted)',
+                    transition: 'color 0.22s ease'
                   }}
                 >
-                  {c.label}
+                  <Radio size={14} />
+                  直播电台
                 </button>
-              ))}
-            </HorizontalPillStrip>
+                <button
+                  onClick={() => setChannelTab('podcast')}
+                  style={{
+                    position: 'relative',
+                    zIndex: 1,
+                    border: 'none',
+                    background: 'transparent',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 5,
+                    fontSize: 13,
+                    fontWeight: channelTab === 'podcast' ? 600 : 500,
+                    color: channelTab === 'podcast' ? 'var(--chip-active-fg)' : 'var(--text-muted)',
+                    transition: 'color 0.22s ease'
+                  }}
+                >
+                  <Podcast size={14} />
+                  精品播客
+                  <span style={{ fontSize: 10.5, opacity: 0.72 }}>{allChinesePodcasts.length}</span>
+                </button>
+              </div>
+
+              {channelTab === 'podcast' && (
+                <div
+                  className="frosted"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 7,
+                    height: 36,
+                    padding: '0 12px',
+                    borderRadius: 999,
+                    width: 240,
+                    maxWidth: '45%'
+                  }}
+                >
+                  <Search size={14} color="var(--text-soft)" style={{ flexShrink: 0 }} />
+                  <input
+                    value={podcastQuery}
+                    onChange={(e) => setPodcastQuery(e.target.value)}
+                    placeholder={`筛选 ${allChinesePodcasts.length} 档中文播客...`}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      border: 'none',
+                      outline: 'none',
+                      background: 'transparent',
+                      color: 'var(--text-primary)',
+                      fontSize: 12.5
+                    }}
+                  />
+                  {podcastQuery && (
+                    <button
+                      onClick={() => setPodcastQuery('')}
+                      style={{
+                        border: 'none',
+                        background: 'transparent',
+                        color: 'var(--text-muted)',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        padding: 0
+                      }}
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
               <button
@@ -1042,8 +1197,43 @@ export function RadioSpace({
             </div>
           </div>
 
-          {/* Tier 2 Secondary Sub-Categories + Count */}
+          {/* Row 2: Channel-specific Primary Categories + Count */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            {channelTab === 'live' ? (
+              <HorizontalPillStrip gap={8}>
+                {LIVE_RADIO_CATEGORIES.map((c) => (
+                  <button
+                    key={c.key}
+                    className={`chip ${c.key === effectiveLiveCat ? 'active' : ''}`}
+                    onClick={() => {
+                      onSelectCategory(c.key);
+                      setSelectedSub('全部');
+                    }}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </HorizontalPillStrip>
+            ) : (
+              <HorizontalPillStrip gap={8}>
+                {PODCAST_GENRES.map((g) => (
+                  <button
+                    key={g}
+                    className={`chip ${g === selectedPodcastGenre ? 'active' : ''}`}
+                    onClick={() => setSelectedPodcastGenre(g)}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </HorizontalPillStrip>
+            )}
+            <div style={{ fontSize: 12, color: 'var(--text-soft)', whiteSpace: 'nowrap' }}>
+              {channelTab === 'live' ? `${displayed.length} 个直播频道` : `${displayed.length} 档中文播客`}
+            </div>
+          </div>
+
+          {/* Row 3: Live Radio Secondary Sub-Categories (only shown in live mode when available) */}
+          {channelTab === 'live' && availableSubs.length > 0 && (
             <HorizontalPillStrip gap={6}>
               {availableSubs.map((sub) => (
                 <button
@@ -1055,10 +1245,7 @@ export function RadioSpace({
                 </button>
               ))}
             </HorizontalPillStrip>
-            <div style={{ fontSize: 12, color: 'var(--text-soft)', whiteSpace: 'nowrap' }}>
-              {displayed.length} 个频道
-            </div>
-          </div>
+          )}
         </div>
       </div>
 
@@ -1066,8 +1253,8 @@ export function RadioSpace({
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 44px 32px 50px' }}>
         <div style={{ maxWidth: 1320, margin: '0 auto', paddingBottom: 24 }}>
 
-      {/* Empty Favorites Notice */}
-      {selectedCategory === 'FAVORITES' && displayed.length === 0 ? (
+      {/* Empty State Notice */}
+      {displayed.length === 0 ? (
         <div
           className="frosted"
           style={{
@@ -1078,10 +1265,14 @@ export function RadioSpace({
             fontSize: 13
           }}
         >
-          暂未收藏电台，点击频道右侧爱心即可加入专属收藏
+          {channelTab === 'podcast' && selectedPodcastGenre === '收藏'
+            ? '暂未收藏播客，点击节目右侧爱心即可加入播客收藏'
+            : channelTab === 'podcast' && podcastQuery.trim()
+              ? `未找到匹配「${podcastQuery.trim()}」的中文播客`
+              : '暂未收藏直播电台，点击频道右侧爱心即可加入专属收藏'}
         </div>
       ) : (
-        /* Widescreen 2–3 Column Compact Frosted Radio Cards */
+        /* Widescreen 2–3 Column Compact Frosted Radio / Podcast Cards */
         <div
           style={{
             display: 'grid',
@@ -1092,7 +1283,11 @@ export function RadioSpace({
           {displayed.map((st) => {
             const playing = currentPlayingId === st.id;
             const fav = favoriteRadioIds.has(st.id);
-            const tag = st.isRssPodcast ? '播客' : st.regionLabel && st.regionLabel !== '国内' ? st.regionLabel : '直播';
+            const tag = st.isRssPodcast
+              ? resolvePodcastGenre(st)
+              : st.regionLabel && st.regionLabel !== '国内'
+                ? st.regionLabel
+                : '直播';
             const sub = st.latestEpisodeTitle ? `最新：${st.latestEpisodeTitle}` : st.subtitle;
 
             return (

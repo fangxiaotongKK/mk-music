@@ -144,7 +144,7 @@ export async function enrichPodcastLatestMeta(stations: RadioStation[]): Promise
         latestDateText: st.latestDateText || nowStr,
         latestTimestampMs: st.latestTimestampMs > 0 ? st.latestTimestampMs : nowMs
       };
-    } else {
+    } else if (!st.id.startsWith('cn_pod_')) {
       rssIndices.push(i);
     }
   }
