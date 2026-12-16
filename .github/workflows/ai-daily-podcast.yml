@@ -6,15 +6,23 @@ on:
     - cron: '30 23 * * *'
   workflow_dispatch:
     inputs:
+      target_minutes:
+        description: '目标播报时长（分钟，可调范围 5~20，默认 11 分钟）'
+        required: false
+        default: '11'
+      voice_name:
+        description: 'Gemini 原生女声音色（Aoede 温润自然 / Kore 知性清晰 / Leda 轻快亲和 / Sulafat 温暖柔和）'
+        required: false
+        default: 'Aoede'
       gemini_model:
-        description: '可选：指定 Gemini 模型（留空则自动按最新优先级选择）'
+        description: '可选：指定写稿 Gemini 模型（留空自动优先最新模型）'
         required: false
         default: ''
 
 jobs:
   generate-podcast:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -36,5 +44,7 @@ jobs:
           SUPABASE_URL: https://xixmetnnxdayxbfyncyk.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SUPABASE_PODCAST_BUCKET: ai-daily-podcast
+          TARGET_MINUTES: ${{ github.event.inputs.target_minutes || '11' }}
+          GEMINI_TTS_VOICE: ${{ github.event.inputs.voice_name || 'Aoede' }}
           GEMINI_MODEL: ${{ github.event.inputs.gemini_model || '' }}
         run: python scripts/ai-daily-podcast/generate_daily_podcast.py

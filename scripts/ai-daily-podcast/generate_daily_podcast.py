@@ -1,31 +1,35 @@
 #!/usr/bin/env python3
 """
-MK 每日 AI 科技早报 · Dual-Host Deep Chinese AI & LLM Daily Podcast Generator
+MK 每日 AI 科技早报 · Solo Female Broadcast-Grade Daily AI & LLM Podcast Generator
 
-Pipeline:
-1. Concurrently fetches 30+ domestic & global AI / LLM / Tech RSS feeds (past 36h window).
-2. Prompts the latest Gemini frontier model (gemini-3.8-flash -> gemini-4-hydrogen -> fallback chain)
-   to curate top domestic & international AI news and write a deep, natural 7-10 min dual-host
-   Chinese podcast conversation between 林澈 (male) and 苏晚 (female).
-3. Synthesizes each turn via Microsoft Edge Neural TTS (zh-CN-YunxiNeural & zh-CN-XiaoxiaoNeural),
-   stitches with subtle studio intro/outro chords + natural pacing + EBU R128 loudness normalization
-   via ffmpeg, and generates a synced .lrc transcript.
-4. Publishes MP3, LRC, cover.jpg, episodes.json, and RSS 2.0 feed.xml to Supabase Storage
+Upgraded v2 Pipeline:
+1. Concurrently fetches 25+ domestic & global AI / LLM / Tech RSS feeds (past 40h window).
+2. Prompts the latest Gemini frontier model (gemini-3.8-flash -> gemini-3.7-flash -> fallback chain)
+   to craft a rich, warm, insightful solo female broadcast script (configurable TARGET_MINUTES,
+   default 11 minutes / ~3300-4000 Chinese chars) organized into natural spoken sections.
+3. Synthesizes ultra-natural human-like female voice via Google's native Gemini 3.8 TTS engine
+   (gemini-3.8-flash-tts -> gemini-3.8-flash-lite-tts -> gemini-2.5-flash-preview-tts, voice Aoede)
+   with automatic Edge-TTS (zh-CN-XiaoyiNeural) fallback for 100% reliability.
+4. Generates a warm, royalty-free morning-coffee lo-fi Rhodes electric piano + soft ambient pad BGM bed,
+   mixes it cleanly beneath the voice with automatic broadcast sidechain ducking (warm intro swell ->
+   gentle low bed behind speech -> breathing swells at section pauses -> smooth outro fade),
+   applies EBU R128 loudness normalization, and builds a sentence-level synced .lrc transcript.
+5. Publishes MP3, LRC, cover.jpg, episodes.json, and RSS 2.0 feed.xml to Supabase Storage
    (direct proxy-free playback in mainland China), rolling the newest 60 episodes.
 """
 
 import asyncio
+import base64
 import concurrent.futures
 import email.utils
 import html
 import json
 import os
 import re
-import shutil
 import subprocess
-import sys
 import tempfile
 import time
+import wave
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -36,16 +40,16 @@ import feedparser
 import requests
 from mutagen.mp3 import MP3
 
+from bgm_generator import generate_lofi_bgm_loop
+
 BEIJING_TZ = timezone(timedelta(hours=8))
 WEEKDAY_CN = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
 
-# Voices: calm insightful male + lively sharp female
-HOST_VOICES = {
-    "林澈": {"voice": "zh-CN-YunxiNeural", "rate": "+3%", "pitch": "+0Hz"},
-    "苏晚": {"voice": "zh-CN-XiaoxiaoNeural", "rate": "+4%", "pitch": "+0Hz"},
-}
+HOST_NAME = "苏晚"
+GEMINI_TTS_VOICE = os.environ.get("GEMINI_TTS_VOICE", "Aoede").strip() or "Aoede"
+EDGE_FALLBACK_VOICE = "zh-CN-XiaoyiNeural"
 
-GEMINI_MODEL_CHAIN = [
+GEMINI_SCRIPT_MODELS = [
     "gemini-3.8-flash",
     "gemini-3.7-flash",
     "gemini-3.6-flash",
@@ -53,6 +57,12 @@ GEMINI_MODEL_CHAIN = [
     "gemini-4-hydrogen",
     "gemini-3.5-flash-lite",
     "gemini-flash-latest",
+]
+
+GEMINI_TTS_MODELS = [
+    "gemini-3.8-flash-tts",
+    "gemini-3.8-flash-lite-tts",
+    "gemini-2.5-flash-preview-tts",
 ]
 
 # Curated high-signal domestic + global AI & LLM RSS feeds
@@ -134,7 +144,7 @@ def parse_entry_timestamp(entry: Any) -> float:
 
 def fetch_single_feed(source_name: str, region: str, url: str, cutoff_ts: float) -> List[Dict[str, Any]]:
     headers = {
-        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 MKMusic-AIDaily/1.0",
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 MKMusic-AIDaily/2.0",
         "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
     }
     try:
@@ -148,13 +158,11 @@ def fetch_single_feed(source_name: str, region: str, url: str, cutoff_ts: float)
             if not title or len(title) < 4:
                 continue
             summary = clean_html(str(entry.get("summary", "") or entry.get("description", "")))
-            if len(summary) > 420:
-                summary = summary[:420].rstrip() + "..."
+            if len(summary) > 460:
+                summary = summary[:460].rstrip() + "..."
             ts = parse_entry_timestamp(entry)
-            # Keep items from the recent window (or top 3 if feed lacks timestamps)
             if ts > 0 and ts < cutoff_ts:
                 continue
-            # Filter broad general tech feeds to AI/LLM/frontier tech
             if source_name in ("36氪", "少数派", "虎嗅", "爱范儿", "Hacker News AI", "GitHub Blog", "InfoQ中文"):
                 if not AI_KEYWORD_RE.search(f"{title} {summary}"):
                     continue
@@ -172,12 +180,11 @@ def fetch_single_feed(source_name: str, region: str, url: str, cutoff_ts: float)
                 break
         return out
     except Exception as exc:
-        print(f"[feed] skip {source_name}: {exc}")
+        print(f"[feed] skip {source_name}: {exc}", flush=True)
         return []
 
 
 def collect_recent_ai_news(now_bj: datetime) -> List[Dict[str, Any]]:
-    # Primary window: past 40 hours (covers timezone differences cleanly)
     cutoff_ts = (now_bj - timedelta(hours=40)).timestamp()
     all_items: List[Dict[str, Any]] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
@@ -185,9 +192,8 @@ def collect_recent_ai_news(now_bj: datetime) -> List[Dict[str, Any]]:
         for fut in concurrent.futures.as_completed(futs):
             all_items.extend(fut.result())
 
-    # If weekend/holiday is unusually quiet (<12 items), expand window to 96h
     if len(all_items) < 12:
-        print(f"[feed] only {len(all_items)} items in 40h, expanding to 96h...")
+        print(f"[feed] only {len(all_items)} items in 40h, expanding to 96h...", flush=True)
         cutoff_96 = (now_bj - timedelta(hours=96)).timestamp()
         all_items.clear()
         with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
@@ -195,7 +201,6 @@ def collect_recent_ai_news(now_bj: datetime) -> List[Dict[str, Any]]:
             for fut in concurrent.futures.as_completed(futs):
                 all_items.extend(fut.result())
 
-    # Deduplicate by normalized title and balance domestic + global
     seen = set()
     domestic: List[Dict[str, Any]] = []
     global_items: List[Dict[str, Any]] = []
@@ -210,47 +215,57 @@ def collect_recent_ai_news(now_bj: datetime) -> List[Dict[str, Any]]:
         else:
             global_items.append(item)
 
-    selected = domestic[:18] + global_items[:20]
-    print(f"[feed] collected {len(selected)} news items (domestic={min(len(domestic),18)}, global={min(len(global_items),20)})")
+    selected = domestic[:18] + global_items[:22]
+    print(f"[feed] collected {len(selected)} news items (domestic={min(len(domestic),18)}, global={min(len(global_items),22)})", flush=True)
     return selected
 
 
-def call_gemini_script(news_items: List[Dict[str, Any]], now_bj: datetime, api_key: str) -> Dict[str, Any]:
+def call_gemini_solo_script(
+    news_items: List[Dict[str, Any]],
+    now_bj: datetime,
+    api_key: str,
+    target_minutes: int,
+) -> Dict[str, Any]:
     date_label = f"{now_bj.year}年{now_bj.month}月{now_bj.day}日 {WEEKDAY_CN[now_bj.weekday()]}"
+    # Natural warm Chinese podcast speaking pace is ~255-275 chars/min (including gentle BGM breathing pauses)
+    min_chars = max(1400, int(target_minutes * 255))
+    max_chars = max(min_chars + 500, int(target_minutes * 305))
+    headline_count = 4 if target_minutes >= 9 else 3
+    brief_count = 5 if target_minutes >= 9 else 4
+
     news_lines = []
     for idx, it in enumerate(news_items, 1):
         news_lines.append(f"{idx}. [{it['region']}·{it['source']}] {it['title']}\n   摘要：{it['summary']}")
     news_block = "\n".join(news_lines)
 
-    prompt = f"""你是王牌中文科技播客《MK 每日 AI 科技早报》的总编剧。今天是北京时间 {date_label}。
-请你根据下面今天实时采集的国内外 AI 与大模型一手资讯，创作一期**内容扎实、观点犀利、自然松弛的男女双主播深度对谈播客脚本**。
+    prompt = f"""你是中文旗舰科技早报播客《MK 每日 AI 科技早报》的金牌女主播「{HOST_NAME}」。今天是北京时间 {date_label}。
+请参考《声动早咖啡》《AI日报头条》这类顶级中文科技早报的质感，根据今天实时采集的国内外 AI 与大模型一手资讯，创作一期**单人女声深度播报脚本**。
 
-### 主播设定
-- **林澈（男主播）**：沉稳有洞察的 AI 架构师/科技观察者，擅长讲清技术原理、模型演进脉络、算力与产业逻辑，能用生活化类比让复杂技术一听就懂。
-- **苏晚（女主播）**：敏锐灵动的 AI 产品编辑，擅长提问追问、捕捉产品亮点、关注普通用户和开发者真实能怎么用、偶尔带点克制幽默。
+### 主播风格与气质
+- **温润松弛、有洞察力、像朋友在清晨喝着咖啡跟你聊天**——绝不要像新闻联播那样死板背稿，也不要过度浮夸喊麦。
+- 善用自然口语过渡（如“说起来很有意思”“如果你平时也在用这类工具”“把镜头拉回国内”“聊完这几条重磅头条，咱们再快速扫一眼今天的几条行业快讯”），把复杂的大模型参数、架构、产品变化讲成一听就懂的清晰脉络和真实价值。
 
-### 节目结构与长度要求（目标音频时长 7~10 分钟，总字数严格控制在 2400~3100 汉字，对话轮次 42~62 轮）
-1. **自然开场（3~4 轮）**：亲切问候听众，报出「{date_label}」和节目名《MK 每日 AI 科技早报》，用两三句话预告今天最值得关注的核心看点。
-2. **深度头条精讲（3~4 条，占全文约 65% 篇幅）**：
-   - 从素材中精选最重磅的 **3~4 条** 国内外 AI/大模型新闻（尽量兼顾国内和海外动态）；
-   - 每条新闻不要只念标题，而是像真人聊天一样展开 **8~12 轮深度对谈**：发生了什么 → 背后的技术/产品突破点 → 对大模型竞争格局或生态的影响 → 对普通用户/开发者的实际意义。
-3. **前沿快讯速递（4~5 条，占全文约 25% 篇幅）**：
-   - 两人交替播报并简短点评 4~5 条值得关注的开源项目、AI 工具更新、硬件/算力或行业融资动态。
-4. **温暖收尾（2~3 轮）**：一句简短的今日观察总结，祝听众今天工作学习顺利，明天早间继续在 MK音乐 相见。
+### 节目结构与长度要求（目标播报时长约 {target_minutes} 分钟，全文总字数严格控制在 {min_chars}~{max_chars} 汉字，分成 8~11 个自然章节段落）
+1. **第 1 段 · 温暖开场（约 180~240 字）**：亲切向听众问早安，报出「{date_label}」与《MK 每日 AI 科技早报》，顺口点出今天最精彩的 2~3 个焦点悬念。
+2. **第 2~{headline_count + 1} 段 · 深度头条精讲（共 {headline_count} 条重磅新闻，每条独立 1~2 段，每条约 450~620 字）**：
+   - 精选今天最具影响力的 {headline_count} 条国内外 AI/大模型/具身智能/算力大事件（必须兼顾国内与海外动态）；
+   - 每条讲透四个层次：具体发生了什么 → 核心技术/产品亮点在哪里 → 背后的竞争格局与行业信号 → 对普通用户或开发者意味着什么。
+3. **倒数第 2~3 段 · 前沿快讯速递（共 {brief_count} 条短讯，分成 1~2 个流畅播报段，每段约 350~480 字）**：
+   - 串烧播报开源社区、AI 编程工具、多模态模型、投融资与大厂动向，每条都给出一句画龙点睛的观察。
+4. **最后 1 段 · 今日小结与温暖收尾（约 160~220 字）**：用一两句话串联今天科技圈的共同趋势，祝听众新的一天高效顺心，明天早间继续在 MK音乐 不见不散。
 
-### 严苛写作规范
-- **绝对忠实于提供的今日素材**，禁止编造素材里没有的具体参数、版本号或发布事件；英文专有名词（如 OpenAI、Claude、Gemini、DeepSeek、Agent、MCP 等）自然保留英文拼写，其余全部用流畅地道的中文口语表达。
-- **极致口语化与自然互动**：避免书面腔、避免“第一、第二、第三”的机械列举；多用“说到这个”“确实”“有意思的是”“你刚才提到这一点很关键”等自然承接，每轮发言控制在 30~95 字之间，节奏错落有致。
-- **绝对不要输出**任何舞台动作括号（如“（笑）”、“[音效]”）、Markdown 星号 `**`、井号 `#` 或网址链接，因为每一句都会直接交给语音合成引擎朗读。
+### 严苛播报文本规范（直接送入神经网络语音合成引擎）
+- **绝对忠实于提供的今日素材**，严禁编造素材中没有的数据或发布事件；常见英文专有名词（OpenAI、Claude、Gemini、DeepSeek、Agent、MCP、NVIDIA 等）保留标准英文拼写，其余全部用地道流畅的中文口语。
+- **每段文本控制在 260~560 汉字之间**（非常关键，便于分段高质量语音合成并在章节间留出舒适的背景音乐呼吸空隙）。
+- **禁止输出**任何括号动作提示（如“（笑）”、“[音乐渐强]”）、Markdown 符号（`**`、`#`、`-`）、序号列表（`1.`、`2.`）或网址链接。
 
-### 严格 JSON 输出格式（仅返回纯 JSON，不要代码块标记以外的多余说明）
+### 严格 JSON 输出格式（仅返回纯 JSON）
 {{
-  "episode_title": "18~30字的精彩中文单集标题（概括今天最抓眼球的 2 个焦点，不要带日期前缀）",
-  "summary": "60~100字的单集精彩简介，用于播客列表与单集详情展示",
-  "topics": ["关键词1", "关键词2", "关键词3"],
-  "dialogue": [
-    {{"speaker": "苏晚", "text": "早上好各位听众，欢迎收听今天的 MK 每日 AI 科技早报……"}},
-    {{"speaker": "林澈", "text": "……"}}
+  "episode_title": "18~32字的精彩中文单集标题（提炼今天最重磅的 2 个焦点，不带日期前缀）",
+  "summary": "65~110字的单集精彩简介，用于播客列表展示",
+  "segments": [
+    {{"section": "开场导览", "text": "早上好呀，欢迎收听今天的 MK 每日 AI 科技早报……"}},
+    {{"section": "头条一 · ……", "text": "……"}}
   ]
 }}
 
@@ -260,7 +275,7 @@ def call_gemini_script(news_items: List[Dict[str, Any]], now_bj: datetime, api_k
 
     custom_model = os.environ.get("GEMINI_MODEL", "").strip()
     models_to_try = ([custom_model] if custom_model else []) + [
-        m for m in GEMINI_MODEL_CHAIN if m != custom_model
+        m for m in GEMINI_SCRIPT_MODELS if m != custom_model
     ]
 
     last_err = None
@@ -270,19 +285,18 @@ def call_gemini_script(news_items: List[Dict[str, Any]], now_bj: datetime, api_k
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {
                 "temperature": 0.72,
-                "maxOutputTokens": 16384,
+                "maxOutputTokens": 24576,
                 "responseMimeType": "application/json",
                 "thinkingConfig": {"thinkingBudget": 1024},
             },
         }
         for attempt in range(2):
             try:
-                print(f"[llm] calling {model_id} (attempt {attempt + 1})...", flush=True)
-                resp = requests.post(endpoint, json=payload, timeout=150)
+                print(f"[llm] calling {model_id} (attempt {attempt + 1}, target={target_minutes}m)...", flush=True)
+                resp = requests.post(endpoint, json=payload, timeout=160)
                 if resp.status_code == 400 and "thinkingConfig" in resp.text:
-                    # Model does not support thinkingConfig; retry cleanly without it
                     payload["generationConfig"].pop("thinkingConfig", None)
-                    resp = requests.post(endpoint, json=payload, timeout=150)
+                    resp = requests.post(endpoint, json=payload, timeout=160)
                 if resp.status_code in (429, 503):
                     last_err = f"{model_id} HTTP {resp.status_code}: {resp.text[:220]}"
                     print(f"[llm] transient {resp.status_code} -> {last_err}", flush=True)
@@ -308,15 +322,15 @@ def call_gemini_script(news_items: List[Dict[str, Any]], now_bj: datetime, api_k
                     print(f"[llm] fallback -> {last_err}", flush=True)
                     break
                 data = json.loads(raw_text)
-                dialogue = data.get("dialogue") or []
-                if len(dialogue) < 12:
-                    last_err = f"{model_id} returned too few turns ({len(dialogue)})"
+                segments = data.get("segments") or []
+                if len(segments) < 4:
+                    last_err = f"{model_id} returned too few segments ({len(segments)})"
                     print(f"[llm] fallback -> {last_err}", flush=True)
                     break
-                total_chars = sum(len(str(t.get("text", ""))) for t in dialogue)
+                total_chars = sum(len(str(s.get("text", ""))) for s in segments)
                 print(
                     f"[llm] success via {model_id} (finish={finish_reason}): "
-                    f"{len(dialogue)} turns, {total_chars} chars, title={data.get('episode_title')}",
+                    f"{len(segments)} segments, {total_chars} chars, title={data.get('episode_title')}",
                     flush=True,
                 )
                 data["_model"] = model_id
@@ -326,117 +340,119 @@ def call_gemini_script(news_items: List[Dict[str, Any]], now_bj: datetime, api_k
                 print(f"[llm] fallback -> {last_err}", flush=True)
                 break
 
-    raise RuntimeError(f"All Gemini models failed: {last_err}")
+    raise RuntimeError(f"All Gemini script models failed: {last_err}")
 
 
 def sanitize_spoken_text(text: str) -> str:
     s = str(text or "")
-    s = re.sub(r"[\(（\[【][^\)）\]】]{0,16}[\)）\]】]", "", s)  # strip stage directions like (笑)
+    s = re.sub(r"[\(（\[【][^\)）\]】]{0,18}[\)）\]】]", "", s)
     s = re.sub(r"[*_`#>~]", "", s)
     s = re.sub(r"https?://\S+", "", s)
     s = re.sub(r"\s+", " ", s).strip()
     return s
 
 
-async def synth_turn(idx: int, speaker: str, text: str, out_path: Path, sem: asyncio.Semaphore) -> Tuple[int, str, str, Path]:
-    cfg = HOST_VOICES.get(speaker, HOST_VOICES["林澈"])
+def split_long_segment(text: str, max_chars: int = 440) -> List[str]:
+    """Splits any extra-long segment on natural sentence punctuation so Gemini TTS keeps steady warm energy."""
     clean = sanitize_spoken_text(text)
-    if not clean:
-        raise ValueError(f"Empty turn {idx}")
-    async with sem:
-        for attempt in range(4):
+    if len(clean) <= max_chars:
+        return [clean] if clean else []
+    sentences = [s.strip() for s in re.split(r"(?<=[。！？!?])", clean) if s.strip()]
+    chunks: List[str] = []
+    buf = ""
+    for sent in sentences:
+        if buf and len(buf) + len(sent) > max_chars:
+            chunks.append(buf)
+            buf = sent
+        else:
+            buf += sent
+    if buf:
+        chunks.append(buf)
+    return chunks
+
+
+def save_gemini_audio_bytes(raw_bytes: bytes, mime_type: str, out_wav: Path) -> None:
+    mt = (mime_type or "").lower()
+    if "wav" in mt or raw_bytes[:4] == b"RIFF":
+        out_wav.write_bytes(raw_bytes)
+        return
+    # Raw linear PCM (audio/l16; rate=24000; channels=1)
+    rate_m = re.search(r"rate=(\d+)", mt)
+    ch_m = re.search(r"channels=(\d+)", mt)
+    rate = int(rate_m.group(1)) if rate_m else 24000
+    channels = int(ch_m.group(1)) if ch_m else 1
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(channels)
+        wf.setsampwidth(2)
+        wf.setframerate(rate)
+        wf.writeframes(raw_bytes)
+
+
+def synth_segment_gemini_tts(text: str, out_wav: Path, api_key: str) -> Optional[str]:
+    """Synthesizes natural expressive female Chinese voice via Gemini 3.8 Native TTS. Returns model used or None."""
+    style_prompt = (
+        "请以温暖自然、松弛大方、富有真人呼吸感与轻快节奏的中文科技播客女主播语气朗读以下正文：\n"
+        f"{text}"
+    )
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": style_prompt}]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {
+                "voiceConfig": {
+                    "prebuiltVoiceConfig": {
+                        "voiceName": GEMINI_TTS_VOICE,
+                    }
+                }
+            },
+        },
+    }
+    for model_id in GEMINI_TTS_MODELS:
+        endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={api_key}"
+        for attempt in range(2):
             try:
-                comm = edge_tts.Communicate(
-                    text=clean,
-                    voice=cfg["voice"],
-                    rate=cfg["rate"],
-                    pitch=cfg["pitch"],
-                )
-                await comm.save(str(out_path))
-                if out_path.exists() and out_path.stat().st_size > 800:
-                    return idx, speaker, clean, out_path
+                resp = requests.post(endpoint, json=payload, timeout=120)
+                if resp.status_code in (429, 503):
+                    print(f"[tts-gemini] {model_id} HTTP {resp.status_code}, retrying/fallback...", flush=True)
+                    if attempt == 0:
+                        time.sleep(5)
+                        continue
+                    break
+                if resp.status_code != 200:
+                    print(f"[tts-gemini] {model_id} HTTP {resp.status_code}: {resp.text[:180]}", flush=True)
+                    break
+                body = resp.json()
+                parts = (body.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
+                for p in parts:
+                    inline = p.get("inlineData") or p.get("inline_data")
+                    if inline and inline.get("data"):
+                        raw = base64.b64decode(inline["data"])
+                        if len(raw) > 2000:
+                            save_gemini_audio_bytes(raw, inline.get("mimeType") or inline.get("mime_type") or "", out_wav)
+                            return model_id
+                break
             except Exception as exc:
-                print(f"[tts] turn {idx} attempt {attempt + 1} failed: {exc}")
-                await asyncio.sleep(1.2 * (attempt + 1))
-    raise RuntimeError(f"TTS failed permanently on turn {idx}")
+                print(f"[tts-gemini] {model_id} error: {exc}", flush=True)
+                break
+    return None
 
 
-def get_audio_duration_sec(path: Path) -> float:
-    try:
-        return float(MP3(str(path)).info.length)
-    except Exception:
-        out = subprocess.check_output(
-            [
-                "ffprobe",
-                "-v",
-                "error",
-                "-show_entries",
-                "format=duration",
-                "-of",
-                "default=noprint_wrappers=1:nokey=1",
-                str(path),
-            ],
-            text=True,
-        )
-        return float(out.strip())
+async def synth_segment_edge_fallback(text: str, out_wav: Path) -> str:
+    tmp_mp3 = out_wav.with_suffix(".edge.mp3")
+    for attempt in range(4):
+        try:
+            comm = edge_tts.Communicate(text=text, voice=EDGE_FALLBACK_VOICE, rate="+0%", pitch="+0Hz")
+            await comm.save(str(tmp_mp3))
+            if tmp_mp3.exists() and tmp_mp3.stat().st_size > 800:
+                normalize_to_wav(tmp_mp3, out_wav)
+                return f"edge-tts:{EDGE_FALLBACK_VOICE}"
+        except Exception as exc:
+            print(f"[tts-edge] attempt {attempt + 1} failed: {exc}", flush=True)
+            await asyncio.sleep(1.2 * (attempt + 1))
+    raise RuntimeError("Both Gemini TTS and Edge-TTS fallback failed")
 
 
-def make_silence_mp3(duration_sec: float, out_path: Path) -> None:
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-y",
-            "-loglevel",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "anullsrc=r=44100:cl=stereo",
-            "-t",
-            f"{duration_sec:.3f}",
-            "-c:a",
-            "libmp3lame",
-            "-b:a",
-            "128k",
-            str(out_path),
-        ],
-        check=True,
-    )
-
-
-def make_soft_chime_mp3(out_path: Path, is_outro: bool = False) -> None:
-    # Subtle, warm minimalist studio triad chord (C5-E5-G5 soft swell, zero harshness)
-    dur = 2.6 if not is_outro else 3.0
-    expr = (
-        "0.09*sin(2*PI*523.25*t)*exp(-1.1*t)"
-        "+0.07*sin(2*PI*659.25*t)*exp(-0.9*t)"
-        "+0.06*sin(2*PI*783.99*t)*exp(-0.75*t)"
-        "+0.04*sin(2*PI*1046.5*t)*exp(-1.3*t)"
-    )
-    fade_out = f"afade=t=in:st=0:d=0.35,afade=t=out:st={dur - 1.1:.2f}:d=1.1,lowpass=f=2800"
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-y",
-            "-loglevel",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            f"aevalsrc={expr}:s=44100:d={dur}",
-            "-af",
-            f"{fade_out},aformat=channel_layouts=stereo",
-            "-c:a",
-            "libmp3lame",
-            "-b:a",
-            "128k",
-            str(out_path),
-        ],
-        check=True,
-    )
-
-
-def normalize_turn_to_wav(src: Path, dst: Path) -> None:
+def normalize_to_wav(src: Path, dst: Path) -> None:
     subprocess.run(
         [
             "ffmpeg",
@@ -457,6 +473,49 @@ def normalize_turn_to_wav(src: Path, dst: Path) -> None:
     )
 
 
+def get_duration_sec(path: Path) -> float:
+    if path.suffix.lower() == ".mp3":
+        try:
+            return float(MP3(str(path)).info.length)
+        except Exception:
+            pass
+    out = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(path),
+        ],
+        text=True,
+    )
+    return float(out.strip())
+
+
+def make_silence_wav(duration_sec: float, out_wav: Path) -> None:
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=44100:cl=stereo",
+            "-t",
+            f"{duration_sec:.3f}",
+            "-c:a",
+            "pcm_s16le",
+            str(out_wav),
+        ],
+        check=True,
+    )
+
+
 def format_lrc_ts(sec: float) -> str:
     ms_total = max(0, int(round(sec * 1000)))
     m = ms_total // 60000
@@ -465,83 +524,104 @@ def format_lrc_ts(sec: float) -> str:
     return f"[{m:02d}:{s:02d}.{cs:02d}]"
 
 
-async def synthesize_episode_audio(
-    dialogue: List[Dict[str, str]],
+def append_proportional_lrc(lrc_lines: List[str], section: str, text: str, start_sec: float, dur_sec: float) -> None:
+    """Distributes sentence-level LRC timestamps proportionally across a spoken paragraph for smooth lyrics scrolling."""
+    sentences = [s.strip() for s in re.split(r"(?<=[。！？!?])", text) if s.strip()]
+    if not sentences:
+        return
+    if section:
+        lrc_lines.append(f"{format_lrc_ts(start_sec)}【{section}】")
+    total_len = sum(max(1, len(s)) for s in sentences)
+    acc = 0.0
+    for s in sentences:
+        lrc_lines.append(f"{format_lrc_ts(start_sec + acc)}{s}")
+        acc += dur_sec * (max(1, len(s)) / total_len)
+
+
+async def synthesize_and_mix_episode(
+    segments: List[Dict[str, str]],
+    api_key: str,
     out_mp3: Path,
     out_lrc: Path,
-) -> Tuple[int, int]:
-    """Synthesizes all dialogue turns, stitches with intro/outro & pacing, returns (duration_sec, bytes)."""
-    with tempfile.TemporaryDirectory(prefix="mk_ai_pod_") as tmp:
+) -> Tuple[int, int, str]:
+    """
+    Synthesizes all solo female segments via Gemini 3.8 Native TTS (with Edge-TTS fallback),
+    stitches with musical breathing gaps, and mixes a continuous warm lo-fi Rhodes BGM bed
+    using broadcast sidechain ducking + intro/outro musical fades.
+    """
+    with tempfile.TemporaryDirectory(prefix="mk_ai_solo_") as tmp:
         tmp_dir = Path(tmp)
-        sem = asyncio.Semaphore(5)
 
-        valid_turns = []
-        for idx, item in enumerate(dialogue):
-            sp = str(item.get("speaker", "林澈")).strip()
-            if sp not in HOST_VOICES:
-                sp = "苏晚" if idx % 2 == 0 else "林澈"
-            txt = sanitize_spoken_text(item.get("text", ""))
-            if txt:
-                valid_turns.append((len(valid_turns), sp, txt))
+        # Expand long segments while preserving section headers on their first chunk
+        chunks: List[Tuple[str, str, bool]] = []  # (section_label, text, is_new_section)
+        for seg in segments:
+            sec_title = sanitize_spoken_text(seg.get("section", ""))
+            sub_texts = split_long_segment(seg.get("text", ""), max_chars=430)
+            for ci, txt in enumerate(sub_texts):
+                chunks.append((sec_title if ci == 0 else "", txt, ci == 0))
 
-        print(f"[tts] synthesizing {len(valid_turns)} turns via edge-tts...")
-        tasks = [
-            synth_turn(i, sp, txt, tmp_dir / f"raw_{i:03d}.mp3", sem)
-            for i, sp, txt in valid_turns
-        ]
-        synthesized = await asyncio.gather(*tasks)
-        synthesized.sort(key=lambda x: x[0])
+        print(f"[tts] synthesizing {len(chunks)} cohesive paragraphs with Gemini Native TTS ({GEMINI_TTS_VOICE})...", flush=True)
+        tts_engines_used = set()
+        wav_segments: List[Tuple[str, str, bool, Path, float]] = []
 
-        # Build intro chime, short/medium silences, outro chime
-        intro_mp3 = tmp_dir / "intro.mp3"
-        outro_mp3 = tmp_dir / "outro.mp3"
-        gap_turn_mp3 = tmp_dir / "gap_turn.mp3"
-        gap_same_mp3 = tmp_dir / "gap_same.mp3"
-        make_soft_chime_mp3(intro_mp3, is_outro=False)
-        make_soft_chime_mp3(outro_mp3, is_outro=True)
-        make_silence_mp3(0.26, gap_turn_mp3)
-        make_silence_mp3(0.16, gap_same_mp3)
+        for idx, (sec_title, txt, is_new_sec) in enumerate(chunks):
+            raw_wav = tmp_dir / f"raw_{idx:03d}.wav"
+            norm_wav = tmp_dir / f"seg_{idx:03d}.wav"
+            engine = synth_segment_gemini_tts(txt, raw_wav, api_key)
+            if engine:
+                normalize_to_wav(raw_wav, norm_wav)
+                tts_engines_used.add(engine)
+            else:
+                engine = await synth_segment_edge_fallback(txt, norm_wav)
+                tts_engines_used.add(engine)
+            dur = get_duration_sec(norm_wav)
+            print(f"[tts] chunk {idx + 1}/{len(chunks)} ({len(txt)} chars -> {dur:.1f}s) via {engine}", flush=True)
+            wav_segments.append((sec_title, txt, is_new_sec, norm_wav, dur))
+            # Gentle pacing between TTS requests to stay comfortably inside free-tier RPM
+            if idx < len(chunks) - 1:
+                await asyncio.sleep(1.5)
 
-        # Normalize everything into 44.1kHz stereo WAV so concat is 100% glitch-free
-        intro_wav = tmp_dir / "intro.wav"
-        outro_wav = tmp_dir / "outro.wav"
-        gap_turn_wav = tmp_dir / "gap_turn.wav"
-        gap_same_wav = tmp_dir / "gap_same.wav"
-        normalize_turn_to_wav(intro_mp3, intro_wav)
-        normalize_turn_to_wav(outro_mp3, outro_wav)
-        normalize_turn_to_wav(gap_turn_mp3, gap_turn_wav)
-        normalize_turn_to_wav(gap_same_mp3, gap_same_wav)
+        # Assemble voice track with generous intro music lead-in (3.6s), section breathing pauses (1.05s),
+        # intra-section pauses (0.35s), and warm outro tail (4.2s)
+        lead_in_sec = 3.6
+        section_gap_sec = 1.05
+        para_gap_sec = 0.38
+        outro_tail_sec = 4.2
 
-        concat_entries: List[Path] = [intro_wav]
-        lrc_lines: List[str] = ["[00:00.00]MK 每日 AI 科技早报 · 林澈 & 苏晚"]
-        cursor_sec = get_audio_duration_sec(intro_mp3)
+        sil_lead = tmp_dir / "sil_lead.wav"
+        sil_sec = tmp_dir / "sil_sec.wav"
+        sil_para = tmp_dir / "sil_para.wav"
+        sil_outro = tmp_dir / "sil_outro.wav"
+        make_silence_wav(lead_in_sec, sil_lead)
+        make_silence_wav(section_gap_sec, sil_sec)
+        make_silence_wav(para_gap_sec, sil_para)
+        make_silence_wav(outro_tail_sec, sil_outro)
 
-        prev_speaker = None
-        for idx, speaker, text, raw_mp3 in synthesized:
-            if prev_speaker is not None:
-                if prev_speaker != speaker:
-                    concat_entries.append(gap_turn_wav)
-                    cursor_sec += 0.26
+        concat_entries: List[Path] = [sil_lead]
+        lrc_lines: List[str] = [f"[00:00.00]MK 每日 AI 科技早报 · 主播 {HOST_NAME}"]
+        cursor = lead_in_sec
+
+        for idx, (sec_title, txt, is_new_sec, norm_wav, dur) in enumerate(wav_segments):
+            if idx > 0:
+                if is_new_sec:
+                    concat_entries.append(sil_sec)
+                    cursor += section_gap_sec
                 else:
-                    concat_entries.append(gap_same_wav)
-                    cursor_sec += 0.16
-            lrc_lines.append(f"{format_lrc_ts(cursor_sec)}{speaker}：{text}")
-            turn_wav = tmp_dir / f"turn_{idx:03d}.wav"
-            normalize_turn_to_wav(raw_mp3, turn_wav)
-            concat_entries.append(turn_wav)
-            cursor_sec += get_audio_duration_sec(raw_mp3)
-            prev_speaker = speaker
+                    concat_entries.append(sil_para)
+                    cursor += para_gap_sec
+            append_proportional_lrc(lrc_lines, sec_title, txt, cursor, dur)
+            concat_entries.append(norm_wav)
+            cursor += dur
 
-        concat_entries.append(gap_turn_wav)
-        concat_entries.append(outro_wav)
+        concat_entries.append(sil_outro)
+        total_dur = cursor + outro_tail_sec
 
-        concat_list = tmp_dir / "concat.txt"
+        concat_list = tmp_dir / "voice_concat.txt"
         concat_list.write_text(
             "\n".join(f"file '{p.as_posix()}'" for p in concat_entries),
             encoding="utf-8",
         )
-
-        # Single-pass broadcast loudness normalization -> 96kbps stereo MP3 (crisp voice, ~6-8 MB for 9 min)
+        voice_wav = tmp_dir / "voice_full.wav"
         subprocess.run(
             [
                 "ffmpeg",
@@ -555,11 +635,59 @@ async def synthesize_episode_audio(
                 "-i",
                 str(concat_list),
                 "-af",
-                "loudnorm=I=-16:TP=-1.5:LRA=11",
+                "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=9",
+                "-ar",
+                "44100",
+                "-ac",
+                "2",
+                "-c:a",
+                "pcm_s16le",
+                str(voice_wav),
+            ],
+            check=True,
+        )
+
+        # Generate warm seamless morning-coffee Rhodes + pad BGM loop
+        bgm_loop = tmp_dir / "bgm_loop.wav"
+        print("[bgm] synthesizing warm lo-fi Rhodes electric piano background music bed...", flush=True)
+        generate_lofi_bgm_loop(bgm_loop)
+
+        # Mix voice + continuously looping warm BGM with broadcast sidechain ducking:
+        # - Intro/pauses/outro: warm lo-fi Rhodes presence (~-21 dBFS, clearly musical & cozy)
+        # - During active speech: smooth ~6 dB ducking (~-27 dBFS, ~11 dB below voice) so BGM stays
+        #   comfortably audible on both headphones and phone speakers without ever fighting speech!
+        fade_out_start = max(1.0, total_dur - 3.4)
+        filter_complex = (
+            f"[0:a]asplit=2[voice_main][voice_sc];"
+            f"[1:a]atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,"
+            f"volume=0.34,"
+            f"afade=t=in:st=0:d=1.8,"
+            f"afade=t=out:st={fade_out_start:.3f}:d=3.2[bgm_base];"
+            f"[bgm_base][voice_sc]sidechaincompress=threshold=0.05:ratio=2.4:attack=80:release=650:makeup=1[bgm_ducked];"
+            f"[voice_main][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+            f"alimiter=limit=0.95[mixed]"
+        )
+
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-loglevel",
+                "error",
+                "-i",
+                str(voice_wav),
+                "-stream_loop",
+                "-1",
+                "-i",
+                str(bgm_loop),
+                "-filter_complex",
+                filter_complex,
+                "-map",
+                "[mixed]",
                 "-c:a",
                 "libmp3lame",
                 "-b:a",
-                "96k",
+                "128k",
                 "-ar",
                 "44100",
                 str(out_mp3),
@@ -568,10 +696,15 @@ async def synthesize_episode_audio(
         )
 
         out_lrc.write_text("\n".join(lrc_lines) + "\n", encoding="utf-8")
-        dur_sec = int(round(get_audio_duration_sec(out_mp3)))
+        dur_sec = int(round(get_duration_sec(out_mp3)))
         size_bytes = out_mp3.stat().st_size
-        print(f"[audio] rendered {out_mp3.name}: {dur_sec // 60}m{dur_sec % 60:02d}s ({size_bytes / 1024 / 1024:.2f} MB)")
-        return dur_sec, size_bytes
+        tts_summary = "+".join(sorted(tts_engines_used))
+        print(
+            f"[audio] mastered {out_mp3.name}: {dur_sec // 60}m{dur_sec % 60:02d}s "
+            f"({size_bytes / 1024 / 1024:.2f} MB) | tts={tts_summary}",
+            flush=True,
+        )
+        return dur_sec, size_bytes, tts_summary
 
 
 def format_itunes_duration(sec: int) -> str:
@@ -586,7 +719,6 @@ def build_rss_feed(episodes: List[Dict[str, Any]], public_base: str) -> str:
     items_xml: List[str] = []
     for ep in episodes:
         title = xml_escape(ep["title"])
-        desc = xml_escape(ep.get("summary", ""))
         audio_url = xml_escape(ep["audioUrl"])
         guid = xml_escape(ep["id"])
         pub_rfc = xml_escape(ep["pubDateRfc"])
@@ -611,10 +743,10 @@ def build_rss_feed(episodes: List[Dict[str, Any]], public_base: str) -> str:
     <title>MK 每日 AI 科技早报</title>
     <link>{xml_escape(public_base)}/feed.xml</link>
     <language>zh-CN</language>
-    <description>MK音乐专属 · 男女双主播每日深度对谈，精选过去 24 小时国内外 AI 大模型、开源生态与前沿科技要闻</description>
+    <description>MK音乐专属 · 女主播苏晚每日深度播报国内外 AI 大模型、开源生态与前沿科技要闻，搭配舒缓晨间背景轻音乐与同步文稿</description>
     <lastBuildDate>{xml_escape(now_rfc)}</lastBuildDate>
-    <itunes:author>林澈 &amp; 苏晚 · MK音乐</itunes:author>
-    <itunes:subtitle>每日国内外 AI 大模型与前沿科技双主播深度播报</itunes:subtitle>
+    <itunes:author>苏晚 · MK音乐</itunes:author>
+    <itunes:subtitle>每日国内外 AI 大模型与前沿科技深度语音早报</itunes:subtitle>
     <itunes:category text="Technology" />
     <itunes:explicit>false</itunes:explicit>
     <itunes:image href="{xml_escape(cover_url)}" />
@@ -664,7 +796,7 @@ def supabase_delete(supabase_url: str, service_key: str, bucket: str, object_pat
     try:
         requests.delete(url, headers=headers, json={"prefixes": object_paths}, timeout=30)
     except Exception as exc:
-        print(f"[supabase] cleanup warning: {exc}")
+        print(f"[supabase] cleanup warning: {exc}", flush=True)
 
 
 def fetch_existing_manifest(public_base: str) -> List[Dict[str, Any]]:
@@ -689,6 +821,11 @@ async def main() -> None:
     bucket = os.environ.get("SUPABASE_PODCAST_BUCKET", "ai-daily-podcast").strip()
     dry_run = os.environ.get("DRY_RUN", "").lower() in ("1", "true", "yes")
 
+    try:
+        target_minutes = max(5, min(20, int(os.environ.get("TARGET_MINUTES", "11").strip() or "11")))
+    except ValueError:
+        target_minutes = 11
+
     now_bj = datetime.now(BEIJING_TZ)
     date_slug = now_bj.strftime("%Y-%m-%d")
     date_prefix = f"{now_bj.month}月{now_bj.day}日"
@@ -701,16 +838,18 @@ async def main() -> None:
     if not news_items:
         raise RuntimeError("No AI news items fetched from RSS feeds")
 
-    # 2. Generate deep dual-host Chinese podcast script via latest Gemini
-    script = call_gemini_script(news_items, now_bj, api_key)
+    # 2. Generate rich solo female broadcast script
+    script = call_gemini_solo_script(news_items, now_bj, api_key, target_minutes)
     raw_title = str(script.get("episode_title") or "国内外大模型与 AI 前沿早报").strip()
     ep_title = f"{date_prefix} · {raw_title}"
-    summary = str(script.get("summary") or "林澈与苏晚每日双主播深度对谈国内外 AI 大模型动态。").strip()
-    dialogue = script["dialogue"]
+    summary = str(script.get("summary") or "女主播苏晚每日深度播报国内外 AI 大模型动态。").strip()
+    segments = script["segments"]
 
-    # 3. Synthesize broadcast MP3 + synced LRC
-    mp3_name = f"mk-ai-{date_slug}.mp3"
-    lrc_name = f"mk-ai-{date_slug}.lrc"
+    # 3. Synthesize broadcast-grade MP3 (Gemini 3.8 Native TTS + warm ducked lo-fi BGM) + synced LRC
+    # Include HHMM suffix so same-day regenerations cleanly bypass CDN/player audio cache while keeping .mp3/.lrc pairing intact
+    time_tag = now_bj.strftime("%H%M")
+    mp3_name = f"mk-ai-{date_slug}-{time_tag}.mp3"
+    lrc_name = f"mk-ai-{date_slug}-{time_tag}.lrc"
     out_mp3 = out_dir / mp3_name
     out_lrc = out_dir / lrc_name
     (out_dir / f"mk-ai-{date_slug}.json").write_text(
@@ -718,10 +857,10 @@ async def main() -> None:
         encoding="utf-8",
     )
 
-    dur_sec, size_bytes = await synthesize_episode_audio(dialogue, out_mp3, out_lrc)
+    dur_sec, size_bytes, tts_engine = await synthesize_and_mix_episode(segments, api_key, out_mp3, out_lrc)
 
     if dry_run or not supabase_service_key:
-        print(f"[done] local build complete at {out_mp3} (upload skipped: dry_run={dry_run}, has_supabase_key={bool(supabase_service_key)})")
+        print(f"[done] local build complete at {out_mp3}", flush=True)
         return
 
     # 4. Upload cover, MP3, LRC, rolling episodes.json & RSS feed.xml to Supabase Storage
@@ -733,8 +872,8 @@ async def main() -> None:
 
     mp3_obj = f"episodes/{mp3_name}"
     lrc_obj = f"episodes/{lrc_name}"
-    audio_url = supabase_upload(supabase_url, supabase_service_key, bucket, mp3_obj, out_mp3.read_bytes(), "audio/mpeg", "604800")
-    lrc_url = supabase_upload(supabase_url, supabase_service_key, bucket, lrc_obj, out_lrc.read_bytes(), "text/plain; charset=utf-8", "604800")
+    audio_url = supabase_upload(supabase_url, supabase_service_key, bucket, mp3_obj, out_mp3.read_bytes(), "audio/mpeg", "300")
+    lrc_url = supabase_upload(supabase_url, supabase_service_key, bucket, lrc_obj, out_lrc.read_bytes(), "text/plain; charset=utf-8", "300")
 
     existing = fetch_existing_manifest(public_base)
     ep_id = f"mk_ai_daily_{date_slug}"
@@ -751,20 +890,21 @@ async def main() -> None:
         "sizeBytes": size_bytes,
         "pubDateRfc": email.utils.format_datetime(now_bj),
         "model": script.get("_model", ""),
+        "tts": tts_engine,
     }
 
-    # Replace same-day entry if re-run, keep newest MAX_STORED_EPISODES
+    replaced_same_day = [e for e in existing if e.get("id") == ep_id]
     merged = [new_entry] + [e for e in existing if e.get("id") != ep_id]
     kept = merged[:MAX_STORED_EPISODES]
     evicted = merged[MAX_STORED_EPISODES:]
 
-    if evicted:
-        to_del = []
-        for old in evicted:
-            if old.get("mp3Path"):
-                to_del.append(old["mp3Path"])
-            if old.get("lrcPath"):
-                to_del.append(old["lrcPath"])
+    to_del = []
+    for old in replaced_same_day + evicted:
+        if old.get("mp3Path") and old["mp3Path"] != mp3_obj:
+            to_del.append(old["mp3Path"])
+        if old.get("lrcPath") and old["lrcPath"] != lrc_obj:
+            to_del.append(old["lrcPath"])
+    if to_del:
         supabase_delete(supabase_url, supabase_service_key, bucket, to_del)
 
     feed_xml = build_rss_feed(kept, public_base)
@@ -777,7 +917,7 @@ async def main() -> None:
         "episodes.json",
         json.dumps(kept, ensure_ascii=False, indent=2).encode("utf-8"),
         "application/json; charset=utf-8",
-        "300",
+        "120",
     )
     feed_url = supabase_upload(
         supabase_url,
@@ -786,10 +926,10 @@ async def main() -> None:
         "feed.xml",
         feed_xml.encode("utf-8"),
         "application/rss+xml; charset=utf-8",
-        "300",
+        "120",
     )
-    print(f"[published] RSS feed live at: {feed_url}")
-    print(f"[published] Today's episode: {ep_title} -> {audio_url}")
+    print(f"[published] RSS feed live at: {feed_url}", flush=True)
+    print(f"[published] Today's episode: {ep_title} ({dur_sec // 60}m{dur_sec % 60:02d}s) -> {audio_url}", flush=True)
 
 
 if __name__ == "__main__":
