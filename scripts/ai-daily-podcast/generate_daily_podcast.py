@@ -47,9 +47,11 @@ HOST_VOICES = {
 
 GEMINI_MODEL_CHAIN = [
     "gemini-3.8-flash",
-    "gemini-4-hydrogen",
+    "gemini-3.7-flash",
     "gemini-3.6-flash",
     "gemini-3.5-flash",
+    "gemini-4-hydrogen",
+    "gemini-3.5-flash-lite",
     "gemini-flash-latest",
 ]
 
@@ -268,38 +270,61 @@ def call_gemini_script(news_items: List[Dict[str, Any]], now_bj: datetime, api_k
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {
                 "temperature": 0.72,
-                "maxOutputTokens": 8192,
+                "maxOutputTokens": 16384,
                 "responseMimeType": "application/json",
+                "thinkingConfig": {"thinkingBudget": 1024},
             },
         }
-        try:
-            print(f"[llm] calling {model_id}...")
-            resp = requests.post(endpoint, json=payload, timeout=120)
-            if resp.status_code != 200:
-                last_err = f"{model_id} HTTP {resp.status_code}: {resp.text[:260]}"
-                print(f"[llm] fallback -> {last_err}")
-                continue
-            body = resp.json()
-            cand = (body.get("candidates") or [{}])[0]
-            parts = cand.get("content", {}).get("parts") or []
-            raw_text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
-            if not raw_text:
-                raw_text = "".join(p.get("text", "") for p in parts).strip()
-            raw_text = re.sub(r"^```(?:json)?\s*", "", raw_text)
-            raw_text = re.sub(r"\s*```$", "", raw_text)
-            data = json.loads(raw_text)
-            dialogue = data.get("dialogue") or []
-            if len(dialogue) < 12:
-                last_err = f"{model_id} returned too few turns ({len(dialogue)})"
-                print(f"[llm] fallback -> {last_err}")
-                continue
-            total_chars = sum(len(str(t.get("text", ""))) for t in dialogue)
-            print(f"[llm] success via {model_id}: {len(dialogue)} turns, {total_chars} chars, title={data.get('episode_title')}")
-            data["_model"] = model_id
-            return data
-        except Exception as exc:
-            last_err = f"{model_id} exception: {exc}"
-            print(f"[llm] fallback -> {last_err}")
+        for attempt in range(2):
+            try:
+                print(f"[llm] calling {model_id} (attempt {attempt + 1})...", flush=True)
+                resp = requests.post(endpoint, json=payload, timeout=150)
+                if resp.status_code == 400 and "thinkingConfig" in resp.text:
+                    # Model does not support thinkingConfig; retry cleanly without it
+                    payload["generationConfig"].pop("thinkingConfig", None)
+                    resp = requests.post(endpoint, json=payload, timeout=150)
+                if resp.status_code in (429, 503):
+                    last_err = f"{model_id} HTTP {resp.status_code}: {resp.text[:220]}"
+                    print(f"[llm] transient {resp.status_code} -> {last_err}", flush=True)
+                    if attempt == 0:
+                        time.sleep(5)
+                        continue
+                    break
+                if resp.status_code != 200:
+                    last_err = f"{model_id} HTTP {resp.status_code}: {resp.text[:260]}"
+                    print(f"[llm] fallback -> {last_err}", flush=True)
+                    break
+                body = resp.json()
+                cand = (body.get("candidates") or [{}])[0]
+                finish_reason = cand.get("finishReason", "")
+                parts = cand.get("content", {}).get("parts") or []
+                raw_text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+                if not raw_text:
+                    raw_text = "".join(p.get("text", "") for p in parts).strip()
+                raw_text = re.sub(r"^```(?:json)?\s*", "", raw_text)
+                raw_text = re.sub(r"\s*```$", "", raw_text)
+                if not raw_text:
+                    last_err = f"{model_id} empty text (finishReason={finish_reason})"
+                    print(f"[llm] fallback -> {last_err}", flush=True)
+                    break
+                data = json.loads(raw_text)
+                dialogue = data.get("dialogue") or []
+                if len(dialogue) < 12:
+                    last_err = f"{model_id} returned too few turns ({len(dialogue)})"
+                    print(f"[llm] fallback -> {last_err}", flush=True)
+                    break
+                total_chars = sum(len(str(t.get("text", ""))) for t in dialogue)
+                print(
+                    f"[llm] success via {model_id} (finish={finish_reason}): "
+                    f"{len(dialogue)} turns, {total_chars} chars, title={data.get('episode_title')}",
+                    flush=True,
+                )
+                data["_model"] = model_id
+                return data
+            except Exception as exc:
+                last_err = f"{model_id} exception: {exc}"
+                print(f"[llm] fallback -> {last_err}", flush=True)
+                break
 
     raise RuntimeError(f"All Gemini models failed: {last_err}")
 
