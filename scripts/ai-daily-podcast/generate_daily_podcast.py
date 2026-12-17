@@ -1153,7 +1153,8 @@ def build_rss_feed(episodes: List[Dict[str, Any]], public_base: str) -> str:
     <title>MK 每日 AI 科技早报</title>
     <link>{xml_escape(public_base)}/feed.xml</link>
     <language>zh-CN</language>
-    <description>MK音乐专属 · 女主播{HOST_NAME}每日深度播报国内外 AI 大模型、开源生态与前沿科技要闻，搭配舒缓晨间爵士轻音乐与精准同步文稿（BGM: Kevin MacLeod / CC-BY 4.0）</description>
+    <description>每日 07:30 · 主播{HOST_NAME}深度解读国内外 AI 与前沿科技</description>
+    <copyright>BGM: Kevin MacLeod (incompetech.com), CC-BY 4.0</copyright>
     <lastBuildDate>{xml_escape(now_rfc)}</lastBuildDate>
     <itunes:author>{HOST_NAME} · MK音乐</itunes:author>
     <itunes:subtitle>每日国内外 AI 大模型与前沿科技深度语音早报</itunes:subtitle>

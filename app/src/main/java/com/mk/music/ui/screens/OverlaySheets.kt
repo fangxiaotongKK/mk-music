@@ -2227,8 +2227,7 @@ private fun PodcastEpisodesSheetBody(
                     text = channelDesc,
                     color = colors.textMuted,
                     fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
