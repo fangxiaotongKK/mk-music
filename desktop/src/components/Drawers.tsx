@@ -1251,7 +1251,9 @@ export function PodcastEpisodesDrawer({
       onClose={onClose}
       width={420}
     >
-      <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.5, flexShrink: 0 }}>{station.subtitle}</div>
+      <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.5, flexShrink: 0 }}>
+        {episodes[0]?.channelDescription || station.subtitle}
+      </div>
       <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 3 }}>
         {loading ? (
           <div style={{ margin: 'auto', padding: 32 }}>

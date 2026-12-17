@@ -87,6 +87,7 @@ export interface RadioEpisode {
   audioUrl: string;
   coverUrl: string | null;
   durationMs: number;
+  channelDescription?: string | null;
 }
 
 export interface PodcastSearchResult {

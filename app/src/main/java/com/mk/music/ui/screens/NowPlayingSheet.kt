@@ -60,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -89,6 +90,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.sin
@@ -159,11 +161,34 @@ fun NowPlayingScreen(
     )
 
     val lyricsListState = rememberLazyListState()
-    LaunchedEffect(playback.activeLyricIndex, showLyrics) {
-        if (showLyrics && playback.activeLyricIndex >= 0) {
-            lyricsListState.animateScrollToItem(
-                index = (playback.activeLyricIndex - 2).coerceAtLeast(0)
-            )
+    var lyricsViewportHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+
+    LaunchedEffect(playback.activeLyricIndex, showLyrics, lyricsViewportHeightPx) {
+        val activeIdx = playback.activeLyricIndex
+        if (!showLyrics || activeIdx < 0 || lyricsViewportHeightPx <= 0) return@LaunchedEffect
+
+        suspend fun centerActiveItem(idx: Int) {
+            val info = lyricsListState.layoutInfo
+            val viewportH = info.viewportSize.height.takeIf { it > 0 } ?: lyricsViewportHeightPx
+            val beforePadPx = info.beforeContentPadding
+            val visibleItem = info.visibleItemsInfo.firstOrNull { it.index == idx }
+            val itemH = visibleItem?.size ?: run {
+                val len = playback.lyrics.getOrNull(idx)?.text?.length ?: 14
+                if (len > 26) (viewportH * 0.24f).toInt() else (viewportH * 0.10f).toInt()
+            }
+            // Place the active line's vertical center right at viewportH / 2,
+            // clamping top >= 16px so even an extra-long podcast paragraph is never clipped at top!
+            val targetY = ((viewportH - itemH) / 2).coerceAtLeast(16)
+            val scrollOffset = beforePadPx - targetY
+            lyricsListState.animateScrollToItem(index = idx, scrollOffset = scrollOffset)
+        }
+
+        centerActiveItem(activeIdx)
+        // Re-settle once after the newly active item expands to bold font size & finishes measuring
+        delay(80)
+        if (lyricsListState.layoutInfo.visibleItemsInfo.any { it.index == activeIdx }) {
+            centerActiveItem(activeIdx)
         }
     }
 
@@ -326,6 +351,7 @@ fun NowPlayingScreen(
                         }
                     )
                     .padding(vertical = 12.dp)
+                    .onSizeChanged { lyricsViewportHeightPx = it.height }
             ) {
                 AnimatedContent(
                     targetState = showLyrics,
@@ -343,20 +369,30 @@ fun NowPlayingScreen(
                                 )
                             }
                         } else {
+                            val verticalPadDp = remember(lyricsViewportHeightPx, density) {
+                                with(density) { (lyricsViewportHeightPx * 0.40f).toDp() }.coerceAtLeast(110.dp)
+                            }
+                            val isPodcastLongScript = remember(playback.lyrics) {
+                                playback.lyrics.count { it.text.length > 26 } >= 3
+                            }
                             LazyColumn(
                                 state = lyricsListState,
-                                contentPadding = PaddingValues(vertical = 64.dp),
-                                verticalArrangement = Arrangement.spacedBy(18.dp),
+                                contentPadding = PaddingValues(vertical = verticalPadDp),
+                                verticalArrangement = Arrangement.spacedBy(if (isPodcastLongScript) 16.dp else 18.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 itemsIndexed(playback.lyrics) { index, line ->
                                     val isActive = index == playback.activeLyricIndex
+                                    val activeSize = if (isPodcastLongScript) 21.sp else 25.sp
+                                    val inactiveSize = if (isPodcastLongScript) 16.sp else 18.sp
+                                    val activeLineH = if (isPodcastLongScript) 30.sp else 34.sp
+                                    val inactiveLineH = if (isPodcastLongScript) 24.sp else 26.sp
                                     Text(
                                         text = line.text,
                                         color = if (isActive) colors.textPrimary else colors.textPrimary.copy(alpha = 0.54f),
-                                        fontSize = if (isActive) 25.sp else 18.sp,
+                                        fontSize = if (isActive) activeSize else inactiveSize,
                                         fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                        lineHeight = if (isActive) 34.sp else 26.sp,
+                                        lineHeight = if (isActive) activeLineH else inactiveLineH,
                                         modifier = Modifier.bouncyClickable(pressedScale = 0.98f) {
                                             onSeekTo(line.timeMs)
                                         }

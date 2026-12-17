@@ -131,6 +131,7 @@ class RadioRepository(
 
                 var insideItem = false
                 var channelImage: String? = station.coverUrl
+                var channelDescription: String? = null
                 var title = ""
                 var pubDateRaw = ""
                 var audioUrl = ""
@@ -154,6 +155,12 @@ class RadioRepository(
                                 !insideItem && tag == "itunes:image" -> {
                                     val href = parser.getAttributeValue(null, "href")
                                     if (!href.isNullOrBlank()) channelImage = href
+                                }
+                                !insideItem && tag == "description" -> {
+                                    val rawDesc = parser.nextText().replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+                                    if (rawDesc.isNotBlank() && channelDescription.isNullOrBlank()) {
+                                        channelDescription = rawDesc
+                                    }
                                 }
                                 insideItem && tag == "title" -> {
                                     title = parser.nextText().trim()
@@ -189,7 +196,8 @@ class RadioRepository(
                                             publishedAtMs = tsMs,
                                             audioUrl = audioUrl,
                                             coverUrl = itemImage ?: channelImage,
-                                            durationMs = durationMs
+                                            durationMs = durationMs,
+                                            channelDescription = channelDescription
                                         )
                                     )
                                 }

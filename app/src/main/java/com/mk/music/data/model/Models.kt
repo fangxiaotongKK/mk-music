@@ -79,7 +79,8 @@ data class RadioEpisode(
     val publishedAtMs: Long = 0L,
     val audioUrl: String,
     val coverUrl: String?,
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    val channelDescription: String? = null
 )
 
 data class PodcastSearchResult(

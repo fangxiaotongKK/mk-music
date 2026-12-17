@@ -93,6 +93,11 @@ export async function fetchPodcastEpisodes(
       channel?.image?.url ??
       station.coverUrl ??
       null;
+    const rawChannelDesc = String(channel?.description?.['#text'] ?? channel?.description ?? '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const channelDescription = rawChannelDesc || null;
 
     const rawItems = channel.item ?? channel.entry ?? [];
     const items = Array.isArray(rawItems) ? rawItems : [rawItems];
@@ -121,7 +126,8 @@ export async function fetchPodcastEpisodes(
         publishedAtMs: tsMs,
         audioUrl,
         coverUrl: itemImg || null,
-        durationMs
+        durationMs,
+        channelDescription
       });
     }
     return episodes;

@@ -2220,11 +2220,15 @@ private fun PodcastEpisodesSheetBody(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
+                val channelDesc = remember(episodes, station.subtitle) {
+                    episodes.firstOrNull()?.channelDescription?.takeIf { it.isNotBlank() } ?: station.subtitle
+                }
                 Text(
-                    text = station.subtitle,
+                    text = channelDesc,
                     color = colors.textMuted,
                     fontSize = 12.5.sp,
-                    maxLines = 1,
+                    lineHeight = 17.sp,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
