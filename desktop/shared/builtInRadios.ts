@@ -5,7 +5,7 @@ export const BUILT_IN_RADIOS: RadioStation[] = [
     {
         "id": "mk_ai_daily",
         "name": "MK 每日 AI 科技早报",
-        "subtitle": "每日 07:30 · 林澈 & 苏晚双主播深度解读国内外大模型与 AI 前沿",
+        "subtitle": "每日 07:30 · 主播诗晴深度解读国内外大模型与 AI 前沿",
         "category": "AI_TECH",
         "streamUrl": "https://xixmetnnxdayxbfyncyk.supabase.co/storage/v1/object/public/ai-daily-podcast/feed.xml",
         "isRssPodcast": true,

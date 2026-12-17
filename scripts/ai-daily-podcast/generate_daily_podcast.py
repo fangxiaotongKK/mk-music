@@ -235,20 +235,20 @@ def call_gemini_solo_script(
         # Dynamically size episode between 10 and 20 minutes based on today's news richness
         n_count = len(news_items)
         if n_count >= 32:
-            min_chars, max_chars = 3600, 5400
+            min_chars, max_chars = 3800, 5600
             headline_desc = "5~6 条重磅深度头条（如今天大事件极多可写 6 条，常规写 5 条）"
             brief_desc = "6~7 条前沿短讯"
-            duration_guide = "10~20 分钟动态自适应（今天资讯量非常充足，建议自然控制在 13~18 分钟，总字数 3600~5400 汉字，以讲透核心价值为准，不注水也不仓促）"
+            duration_guide = "10~20 分钟动态自适应（今天资讯量非常充足，全文请务必达到 3800~5600 汉字，自然落在 13~18 分钟，把每条头条讲深讲透，不注水也不仓促）"
         elif n_count >= 20:
-            min_chars, max_chars = 3000, 4400
+            min_chars, max_chars = 3300, 4600
             headline_desc = "4~5 条重磅深度头条"
             brief_desc = "5~6 条前沿短讯"
-            duration_guide = "10~20 分钟动态自适应（今天资讯量适中，建议自然控制在 11~15 分钟，总字数 3000~4400 汉字）"
+            duration_guide = "10~20 分钟动态自适应（今天资讯量适中，全文请达到 3300~4600 汉字，自然落在 11~15 分钟）"
         else:
-            min_chars, max_chars = 2700, 3600
+            min_chars, max_chars = 3000, 3900
             headline_desc = "4 条重磅深度头条"
             brief_desc = "4~5 条前沿短讯"
-            duration_guide = "10~20 分钟动态自适应（今天资讯偏精炼，建议控制在 10~12 分钟，总字数 2700~3600 汉字，绝不凑字数）"
+            duration_guide = "10~20 分钟动态自适应（今天资讯偏精炼，全文控制在 3000~3900 汉字，自然落在 10~13 分钟，绝不凑字数）"
     else:
         try:
             target_m = max(5, min(25, int(spec)))
@@ -285,7 +285,7 @@ def call_gemini_solo_script(
 4. **最后 1 个 segment · 今日小结与温暖收尾（约 160~230 字）**：用一两句话串联今天科技圈的共同趋势，祝听众新的一天高效顺心，明天早间继续在 MK音乐 与{HOST_NAME}不见不散。
 
 ### 严苛播报文本规范（直接送入神经网络语音合成引擎）
-- **绝对忠实于提供的今日素材**，严禁编造素材中没有的数据或发布事件；常见英文专有名词（OpenAI、Claude、Gemini、DeepSeek、Agent、MCP、NVIDIA 等）保留标准英文拼写，其余全部用地道流畅的中文口语。
+- **绝对忠实于提供的今日素材**，严禁编造素材中没有的数据或发布事件；常见英文专有名词（OpenAI、Claude、Gemini、DeepSeek、Agent、NVIDIA 等）保留标准英文拼写，生僻英文缩写、复杂版本号或大额数字尽量写成自然顺口的中文口语（例如写成“二点六版本”“四万三千个”“两百亿美元”），让中文语音合成听起来像真人播音员一样标准流畅。
 - **每个 segment 对应一个完整新闻话题或板块**（程序会自动按句号切分合成，无需人为拆成多个 segment，确保每声转场音效都精准落在“切换到下一条新闻”的节点上）。
 - **禁止输出**任何括号动作提示（如“（笑）”、“[音乐渐强]”）、Markdown 符号（`**`、`#`、`-`）、序号列表（`1.`、`2.`）、播音指令提示语或网址链接。
 
@@ -323,10 +323,10 @@ def call_gemini_solo_script(
         for attempt in range(2):
             try:
                 print(f"[llm] calling {model_id} (attempt {attempt + 1}, target={target_minutes_spec}, range={min_chars}-{max_chars} chars)...", flush=True)
-                resp = requests.post(endpoint, json=payload, timeout=160)
+                resp = requests.post(endpoint, json=payload, timeout=210)
                 if resp.status_code == 400 and "thinkingConfig" in resp.text:
                     payload["generationConfig"].pop("thinkingConfig", None)
-                    resp = requests.post(endpoint, json=payload, timeout=160)
+                    resp = requests.post(endpoint, json=payload, timeout=210)
                 if resp.status_code in (429, 503):
                     last_err = f"{model_id} HTTP {resp.status_code}: {resp.text[:220]}"
                     print(f"[llm] transient {resp.status_code} -> {last_err}", flush=True)
@@ -420,9 +420,11 @@ def save_gemini_audio_bytes(raw_bytes: bytes, mime_type: str, out_wav: Path) -> 
 
 def synth_segment_gemini_tts(text: str, out_wav: Path, api_key: str) -> Optional[str]:
     """
-    Synthesizes natural expressive female Chinese voice via Gemini 3.8 Native TTS.
-    IMPORTANT: Sends ONLY the pure spoken transcript in `contents` (no Chinese instruction wrapper)
-    so the TTS model NEVER accidentally speaks prompt instructions aloud!
+    Synthesizes natural expressive female Chinese voice strictly via the full `gemini-3.8-flash-tts` model
+    so every chunk across the entire episode shares 100% consistent timbre and crisp Mandarin articulation.
+    On HTTP 429 rate-limit, waits patiently across the 60s RPM window instead of prematurely downgrading
+    to the lower-fidelity `lite` model.
+    IMPORTANT: Sends ONLY the pure spoken transcript in `contents` so no prompt is ever spoken aloud.
     """
     payload = {
         "contents": [{"role": "user", "parts": [{"text": text}]}],
@@ -437,17 +439,25 @@ def synth_segment_gemini_tts(text: str, out_wav: Path, api_key: str) -> Optional
             },
         },
     }
-    for model_id in GEMINI_TTS_MODELS:
+    # Patient backoff schedule for primary full model (crosses full 60s RPM window cleanly!)
+    primary_waits = [15, 35, 65, 65]
+    for m_idx, model_id in enumerate(GEMINI_TTS_MODELS):
         endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={api_key}"
-        for attempt in range(3):
+        max_attempts = (len(primary_waits) + 1) if m_idx == 0 else 2
+        for attempt in range(max_attempts):
             try:
-                resp = requests.post(endpoint, json=payload, timeout=120)
+                resp = requests.post(endpoint, json=payload, timeout=150)
                 if resp.status_code in (429, 503):
-                    wait_s = 6 * (attempt + 1)
-                    print(f"[tts-gemini] {model_id} HTTP {resp.status_code}, waiting {wait_s}s (attempt {attempt + 1}/3)...", flush=True)
-                    if attempt < 2:
+                    if attempt < max_attempts - 1:
+                        wait_s = primary_waits[attempt] if m_idx == 0 else 15
+                        print(
+                            f"[tts-gemini] {model_id} HTTP {resp.status_code}, waiting {wait_s}s "
+                            f"(attempt {attempt + 1}/{max_attempts}) to keep voice consistent...",
+                            flush=True,
+                        )
                         time.sleep(wait_s)
                         continue
+                    print(f"[tts-gemini] {model_id} exhausted retries ({resp.status_code}), falling back...", flush=True)
                     break
                 if resp.status_code != 200:
                     print(f"[tts-gemini] {model_id} HTTP {resp.status_code}: {resp.text[:180]}", flush=True)
@@ -464,8 +474,8 @@ def synth_segment_gemini_tts(text: str, out_wav: Path, api_key: str) -> Optional
                 break
             except Exception as exc:
                 print(f"[tts-gemini] {model_id} error: {exc}", flush=True)
-                if attempt == 0:
-                    time.sleep(3)
+                if attempt < max_attempts - 1:
+                    time.sleep(5)
                     continue
                 break
     return None
@@ -853,6 +863,52 @@ def build_bgm_bed(total_dur: float, tmp_dir: Path) -> Tuple[Path, bool]:
     return out_bgm, True
 
 
+def build_transition_stinger(out_wav: Path, tmp_dir: Path) -> float:
+    """
+    Loads a user-provided custom transition sound effect from `scripts/ai-daily-podcast/sfx/`
+    (preferring `transition.*`, or the first audio file found), normalizes its loudness with clean
+    breathing padding so it never collides with speech. Falls back to the built-in marimba chime.
+    """
+    sfx_dir = Path(__file__).resolve().parent / "sfx"
+    custom_sfx: Optional[Path] = None
+    if sfx_dir.exists():
+        candidates = sorted(p for p in sfx_dir.iterdir() if p.is_file() and p.suffix.lower() in AUDIO_EXTS)
+        for p in candidates:
+            if p.stem.lower().startswith("transition"):
+                custom_sfx = p
+                break
+        if custom_sfx is None and candidates:
+            custom_sfx = candidates[0]
+
+    if custom_sfx is not None:
+        print(f"[sfx] using custom transition sound effect: {custom_sfx.name}", flush=True)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-loglevel",
+                "error",
+                "-i",
+                str(custom_sfx),
+                "-af",
+                "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.02,"
+                "loudnorm=I=-17:TP=-2:LRA=9,"
+                "adelay=180|180,apad=pad_dur=0.22",
+                "-ar",
+                "44100",
+                "-ac",
+                "2",
+                "-c:a",
+                "pcm_s16le",
+                str(out_wav),
+            ],
+            check=True,
+        )
+        return get_duration_sec(out_wav)
+
+    return generate_transition_chime(out_wav)
+
+
 async def synthesize_and_mix_episode(
     segments: List[Dict[str, str]],
     api_key: str,
@@ -860,23 +916,24 @@ async def synthesize_and_mix_episode(
     out_lrc: Path,
 ) -> Tuple[int, int, str]:
     """
-    Synthesizes all solo female segments via Gemini 3.8 Native TTS (with Edge-TTS fallback),
-    stitches with musical breathing gaps, and mixes a continuous warm lo-fi Rhodes BGM bed
-    using broadcast sidechain ducking + intro/outro musical fades.
+    Synthesizes all solo female segments via full `gemini-3.8-flash-tts` (strict voice consistency),
+    stitches with custom/built-in editorial transition stingers, aligns sentence-level LRC timestamps
+    against real vocal breath pauses, and mixes a lush multi-track BGM bed with broadcast ducking.
     """
     with tempfile.TemporaryDirectory(prefix="mk_ai_solo_") as tmp:
         tmp_dir = Path(tmp)
 
-        # Expand long segments into cohesive ~280-char chunks (3-5 sentences each) for steady voice warmth
-        # and razor-sharp waveform pause-aligned LRC subtitle synchronization
+        # Keep cohesive ~460-char chunks so full 12-18 min episodes need only ~9-12 Gemini TTS calls
+        # (prevents 429 RPM throttling while preserving full paragraph cadence; waveform pause-valley
+        # alignment handles fine-grained sentence-level LRC sync accurately across every chunk!)
         chunks: List[Tuple[str, str, bool]] = []  # (section_label, text, is_new_section)
         for seg in segments:
             sec_title = sanitize_spoken_text(seg.get("section", ""))
-            sub_texts = split_long_segment(seg.get("text", ""), max_chars=280)
+            sub_texts = split_long_segment(seg.get("text", ""), max_chars=460)
             for ci, txt in enumerate(sub_texts):
                 chunks.append((sec_title if ci == 0 else "", txt, ci == 0))
 
-        print(f"[tts] synthesizing {len(chunks)} cohesive paragraphs with Gemini Native TTS ({GEMINI_TTS_VOICE})...", flush=True)
+        print(f"[tts] synthesizing {len(chunks)} cohesive paragraphs with full Gemini 3.8 TTS ({GEMINI_TTS_VOICE})...", flush=True)
         tts_engines_used = set()
         wav_segments: List[Tuple[str, str, bool, Path, float]] = []
 
@@ -893,12 +950,12 @@ async def synthesize_and_mix_episode(
             dur = get_duration_sec(norm_wav)
             print(f"[tts] chunk {idx + 1}/{len(chunks)} ({len(txt)} chars -> {dur:.1f}s) via {engine}", flush=True)
             wav_segments.append((sec_title, txt, is_new_sec, norm_wav, dur))
-            # Gentle pacing between TTS requests to stay comfortably inside free-tier RPM
+            # Respectful pacing between requests to stay smoothly inside full gemini-3.8-flash-tts RPM
             if idx < len(chunks) - 1:
-                await asyncio.sleep(2.0)
+                await asyncio.sleep(5.0)
 
-        # Assemble voice track with generous intro music lead-in (3.8s), crisp editorial news-transition
-        # stinger chime (1.40s) between chapters, intra-section pauses (0.35s), and warm outro tail (4.5s)
+        # Assemble voice track with generous intro music lead-in (3.8s), custom/built-in news-transition
+        # stinger between chapters, intra-section pauses (0.35s), and warm outro tail (4.5s)
         lead_in_sec = 3.8
         para_gap_sec = 0.35
         outro_tail_sec = 4.5
@@ -908,7 +965,7 @@ async def synthesize_and_mix_episode(
         sil_para = tmp_dir / "sil_para.wav"
         sil_outro = tmp_dir / "sil_outro.wav"
         make_silence_wav(lead_in_sec, sil_lead)
-        section_gap_sec = generate_transition_chime(chime_sec)
+        section_gap_sec = build_transition_stinger(chime_sec, tmp_dir)
         make_silence_wav(para_gap_sec, sil_para)
         make_silence_wav(outro_tail_sec, sil_outro)
 

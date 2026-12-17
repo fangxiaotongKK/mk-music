@@ -11,11 +11,11 @@ import com.mk.music.data.model.RadioStation
  */
 object BuiltInRadios {
     val stations: List<RadioStation> = listOf(
-        // ==================== 置顶旗舰：MK 每日 AI 科技早报（双主播每日 07:30 自动更新） ====================
+        // ==================== 置顶旗舰：MK 每日 AI 科技早报（主播诗晴每日 07:30 自动更新） ====================
         RadioStation(
             id = "mk_ai_daily",
             name = "MK 每日 AI 科技早报",
-            subtitle = "每日 07:30 · 林澈 & 苏晚双主播深度解读国内外大模型与 AI 前沿",
+            subtitle = "每日 07:30 · 主播诗晴深度解读国内外大模型与 AI 前沿",
             category = RadioCategory.AI_TECH,
             streamUrl = "https://xixmetnnxdayxbfyncyk.supabase.co/storage/v1/object/public/ai-daily-podcast/feed.xml",
             isRssPodcast = true,
