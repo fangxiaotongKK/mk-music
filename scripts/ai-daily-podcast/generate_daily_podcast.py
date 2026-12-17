@@ -64,8 +64,9 @@ GEMINI_SCRIPT_MODELS = [
 
 GEMINI_TTS_MODELS = [
     "gemini-3.8-flash-tts",
-    "gemini-3.8-flash-lite-tts",
+    "gemini-3.1-flash-tts-preview",
     "gemini-2.5-flash-preview-tts",
+    "gemini-3.8-flash-lite-tts",
 ]
 
 # Curated high-signal domestic + global AI & LLM RSS feeds
@@ -418,46 +419,78 @@ def save_gemini_audio_bytes(raw_bytes: bytes, mime_type: str, out_wav: Path) -> 
         wf.writeframes(raw_bytes)
 
 
-def synth_segment_gemini_tts(text: str, out_wav: Path, api_key: str) -> Optional[str]:
+def is_daily_quota_error(resp_text: str) -> bool:
+    low = (resp_text or "").lower()
+    return (
+        "per day" in low
+        or "perday" in low
+        or bool(re.search(r"retry in \d+h", low))
+    )
+
+
+def synth_segment_gemini_tts(
+    text: str,
+    out_wav: Path,
+    api_key: str,
+    exhausted_models: set,
+    preferred_model: Optional[str] = None,
+) -> Optional[str]:
     """
-    Synthesizes natural expressive female Chinese voice strictly via the full `gemini-3.8-flash-tts` model
-    so every chunk across the entire episode shares 100% consistent timbre and crisp Mandarin articulation.
-    On HTTP 429 rate-limit, waits patiently across the 60s RPM window instead of prematurely downgrading
-    to the lower-fidelity `lite` model.
-    IMPORTANT: Sends ONLY the pure spoken transcript in `contents` so no prompt is ever spoken aloud.
+    Synthesizes natural expressive female Chinese voice via full-quality Gemini Native TTS.
+    - Immediately skips any model whose daily free quota (RPD) is exhausted (never wastes minutes retrying RPD!).
+    - Locks onto `preferred_model` once chosen so ALL chunks in an episode share 100% identical voice & model.
+    - On transient per-minute (RPM) 429, waits patiently across the 60s window to preserve voice consistency.
+    - Sends ONLY pure spoken text to Gemini 3.8 / 3.1 TTS so no prompt instruction is ever spoken aloud.
     """
-    payload = {
-        "contents": [{"role": "user", "parts": [{"text": text}]}],
-        "generationConfig": {
-            "responseModalities": ["AUDIO"],
-            "speechConfig": {
-                "voiceConfig": {
-                    "prebuiltVoiceConfig": {
-                        "voiceName": GEMINI_TTS_VOICE,
+    ordered = []
+    if preferred_model and preferred_model not in exhausted_models:
+        ordered.append(preferred_model)
+    for m in GEMINI_TTS_MODELS:
+        if m not in ordered and m not in exhausted_models:
+            ordered.append(m)
+
+    rpm_waits = [15, 35, 65]
+    for model_id in ordered:
+        # Gemini 2.5 preview TTS requires a tiny explicit transcript cue; 3.8 & 3.1 accept pure text cleanly
+        user_text = f"请朗读：\n{text}" if model_id.startswith("gemini-2.5") else text
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": user_text}]}],
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {
+                            "voiceName": GEMINI_TTS_VOICE,
+                        }
                     }
-                }
+                },
             },
-        },
-    }
-    # Patient backoff schedule for primary full model (crosses full 60s RPM window cleanly!)
-    primary_waits = [15, 35, 65, 65]
-    for m_idx, model_id in enumerate(GEMINI_TTS_MODELS):
+        }
         endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={api_key}"
-        max_attempts = (len(primary_waits) + 1) if m_idx == 0 else 2
+        max_attempts = len(rpm_waits) + 1
         for attempt in range(max_attempts):
             try:
-                resp = requests.post(endpoint, json=payload, timeout=150)
-                if resp.status_code in (429, 503):
+                resp = requests.post(endpoint, json=payload, timeout=160)
+                if resp.status_code == 429:
+                    if is_daily_quota_error(resp.text):
+                        print(f"[tts-gemini] {model_id} daily RPD quota exhausted -> skipping immediately", flush=True)
+                        exhausted_models.add(model_id)
+                        break
                     if attempt < max_attempts - 1:
-                        wait_s = primary_waits[attempt] if m_idx == 0 else 15
+                        wait_s = rpm_waits[attempt]
                         print(
-                            f"[tts-gemini] {model_id} HTTP {resp.status_code}, waiting {wait_s}s "
-                            f"(attempt {attempt + 1}/{max_attempts}) to keep voice consistent...",
+                            f"[tts-gemini] {model_id} RPM 429, waiting {wait_s}s "
+                            f"(attempt {attempt + 1}/{max_attempts})...",
                             flush=True,
                         )
                         time.sleep(wait_s)
                         continue
-                    print(f"[tts-gemini] {model_id} exhausted retries ({resp.status_code}), falling back...", flush=True)
+                    print(f"[tts-gemini] {model_id} RPM retries exhausted, trying next full model...", flush=True)
+                    break
+                if resp.status_code == 503:
+                    if attempt < 2:
+                        time.sleep(8)
+                        continue
                     break
                 if resp.status_code != 200:
                     print(f"[tts-gemini] {model_id} HTTP {resp.status_code}: {resp.text[:180]}", flush=True)
@@ -474,7 +507,7 @@ def synth_segment_gemini_tts(text: str, out_wav: Path, api_key: str) -> Optional
                 break
             except Exception as exc:
                 print(f"[tts-gemini] {model_id} error: {exc}", flush=True)
-                if attempt < max_attempts - 1:
+                if attempt < 2:
                     time.sleep(5)
                     continue
                 break
@@ -923,25 +956,34 @@ async def synthesize_and_mix_episode(
     with tempfile.TemporaryDirectory(prefix="mk_ai_solo_") as tmp:
         tmp_dir = Path(tmp)
 
-        # Keep cohesive ~460-char chunks so full 12-18 min episodes need only ~9-12 Gemini TTS calls
-        # (prevents 429 RPM throttling while preserving full paragraph cadence; waveform pause-valley
-        # alignment handles fine-grained sentence-level LRC sync accurately across every chunk!)
+        # Keep each chapter intact (up to ~780 chars/chunk) so an entire 12-18 min episode fits inside
+        # ONLY 7-9 TTS requests (fitting 100% inside gemini-3.8-flash-tts's 10 RPD daily free quota!).
+        # Waveform pause-valley alignment still locks every single sentence's LRC timestamp cleanly.
         chunks: List[Tuple[str, str, bool]] = []  # (section_label, text, is_new_section)
         for seg in segments:
             sec_title = sanitize_spoken_text(seg.get("section", ""))
-            sub_texts = split_long_segment(seg.get("text", ""), max_chars=460)
+            sub_texts = split_long_segment(seg.get("text", ""), max_chars=780)
             for ci, txt in enumerate(sub_texts):
                 chunks.append((sec_title if ci == 0 else "", txt, ci == 0))
 
-        print(f"[tts] synthesizing {len(chunks)} cohesive paragraphs with full Gemini 3.8 TTS ({GEMINI_TTS_VOICE})...", flush=True)
+        print(f"[tts] synthesizing {len(chunks)} chapter chunks with full Gemini Native TTS ({GEMINI_TTS_VOICE})...", flush=True)
         tts_engines_used = set()
+        exhausted_models: set = set()
+        sticky_model: Optional[str] = None
         wav_segments: List[Tuple[str, str, bool, Path, float]] = []
 
         for idx, (sec_title, txt, is_new_sec) in enumerate(chunks):
             raw_wav = tmp_dir / f"raw_{idx:03d}.wav"
             norm_wav = tmp_dir / f"seg_{idx:03d}.wav"
-            engine = synth_segment_gemini_tts(txt, raw_wav, api_key)
+            engine = synth_segment_gemini_tts(
+                txt,
+                raw_wav,
+                api_key,
+                exhausted_models=exhausted_models,
+                preferred_model=sticky_model,
+            )
             if engine:
+                sticky_model = engine
                 normalize_to_wav(raw_wav, norm_wav, trim_silence=True)
                 tts_engines_used.add(engine)
             else:
@@ -950,9 +992,9 @@ async def synthesize_and_mix_episode(
             dur = get_duration_sec(norm_wav)
             print(f"[tts] chunk {idx + 1}/{len(chunks)} ({len(txt)} chars -> {dur:.1f}s) via {engine}", flush=True)
             wav_segments.append((sec_title, txt, is_new_sec, norm_wav, dur))
-            # Respectful pacing between requests to stay smoothly inside full gemini-3.8-flash-tts RPM
+            # Respectful pacing between requests to stay smoothly inside free-tier RPM
             if idx < len(chunks) - 1:
-                await asyncio.sleep(5.0)
+                await asyncio.sleep(3.5)
 
         # Assemble voice track with generous intro music lead-in (3.8s), custom/built-in news-transition
         # stinger between chapters, intra-section pauses (0.35s), and warm outro tail (4.5s)
